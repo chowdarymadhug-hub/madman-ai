@@ -29,7 +29,11 @@ router.post('/login/firebase',asyncRoute(async(req,res)=>{
   if (!identity) throw bad(401,'FIREBASE_INVALID','Firebase verification failed. Sign in again.');
   const row=db.prepare('SELECT id FROM users WHERE email=? COLLATE NOCASE AND email_verified_at IS NOT NULL').get(identity.email);
   const user=getAuthUser(row?.id);
-  if (!user) throw bad(403,'PORTAL_REQUIRED','Create and verify a portal account with the same email first. Trainers also need approval.');
+  if (!user) throw bad(403,'PORTAL_REQUIRED','Use the Google email associated with your verified, active portal account.');
+  if(user.role==='admin'&&(
+    identity.uid!=='EWpojs0jvle4mc4r2OOpqvQCeoP2'||identity.email.toLowerCase()!=='chowdary.madhu.g@gmail.com'
+  ))throw bad(403,'ADMIN_IDENTITY_REQUIRED','Use the authorized admin Google account.');
+  if(req.body.expectedPortal && req.body.expectedPortal!==user.role)throw bad(403,'PORTAL_MISMATCH','This account does not have access to the selected portal.');
   await asyncSession('regenerate',req);
   req.session.userId=user.id;
   req.session.csrfToken=issueCsrf(req);
@@ -75,7 +79,7 @@ router.post('/register',asyncRoute(async(req,res)=>{
   if(['student','trainer','professional'].includes(data.role)&&data.branchId){branch=db.prepare("SELECT id FROM branches WHERE id=? AND status='Active'").get(data.branchId);if(!branch)return res.status(400).json({error:{code:'BRANCH_INVALID',message:'Choose an active training centre.'}})}
   if(data.role==='trainer'&&!branch)return res.status(400).json({error:{code:'BRANCH_REQUIRED',message:'Choose an active training centre for your Trainer application.'}});
   if(data.role==='professional'&&!branch)return res.status(400).json({error:{code:'BRANCH_REQUIRED',message:'Choose an active training centre for your Working Professional account.'}});
-  if(data.role==='student'){
+  if(data.role==='student'&&data.courseId){
     if(!data.branchId||!data.courseId||!data.phone)return res.status(400).json({error:{code:'STUDENT_APPLICATION_REQUIRED',message:'Students must provide a phone number, training centre, and course to apply.'}});
     course=db.prepare("SELECT id,name FROM courses WHERE id=? AND status='Published'").get(data.courseId);if(!course)return res.status(400).json({error:{code:'COURSE_INVALID',message:'Choose a currently available course.'}});
   }
@@ -88,7 +92,7 @@ router.post('/register',asyncRoute(async(req,res)=>{
   }
   const token=randomBytes(32).toString('base64url'),userId=randomUUID(),expires=new Date(Date.now()+30*60*1000).toISOString();
   const passwordHash=await argon2.hash(data.password,{type:argon2.argon2id,memoryCost:19456,timeCost:2,parallelism:1});
-  const studentId=data.role==='student'?randomUUID():null,applicationId=data.role==='student'?randomUUID():null;
+  const studentId=data.role==='student'?randomUUID():null,applicationId=course?randomUUID():null;
   db.transaction(()=>{
     if(owner&&db.prepare('SELECT 1 FROM users WHERE is_owner_admin=1 LIMIT 1').get())throw bad(409,'ADMIN_ALREADY_INITIALIZED','Admin registration has already been completed.');
     db.prepare(`INSERT INTO users(id,email,password_hash,full_name,phone,status,email_verification_hash,email_verification_expires_at,branch_id,is_owner_admin)
@@ -96,8 +100,8 @@ router.post('/register',asyncRoute(async(req,res)=>{
     db.prepare('INSERT INTO user_roles(user_id,role_id) VALUES(?,?)').run(userId,roleId(data.role));
     db.prepare('INSERT INTO notification_preferences(user_id,email_enabled,whatsapp_enabled) VALUES(?,1,0)').run(userId);
     if(data.role==='student'){
-      db.prepare('INSERT INTO students(id,user_id,branch_id) VALUES(?,?,?)').run(studentId,userId,branch.id);
-      db.prepare(`INSERT INTO admission_applications(id,reference,full_name,email,phone,course_id,course_name,branch_id,mode,notes,student_user_id)
+      db.prepare('INSERT INTO students(id,user_id,branch_id) VALUES(?,?,?)').run(studentId,userId,branch?.id??null);
+      if(course)db.prepare(`INSERT INTO admission_applications(id,reference,full_name,email,phone,course_id,course_name,branch_id,mode,notes,student_user_id)
         VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(applicationId,reference('ADM'),data.fullName,data.email,data.phone,course.id,course.name,branch.id,data.mode||null,'Self-registration application',userId);
     }
     if(data.role==='trainer')db.prepare('INSERT INTO trainers(id,user_id,active) VALUES(?,?,0)').run(randomUUID(),userId);
@@ -107,7 +111,7 @@ router.post('/register',asyncRoute(async(req,res)=>{
   let delivered=false;
   if(emailEnabled())try{await sendConfiguredEmail({to:data.email,subject:'Verify your Madman AI Technologies account',text:`Verify your account: ${link}`,html:mailHtml('Verify your account','Verify your email to continue. Trainer accounts require institute approval before trainer access is enabled.',link)});delivered=true}catch(error){console.error('Registration email delivery failed:',error.message)}
   audit(req,'register','user',userId,{role:data.role,owner});
-  const message=data.role==='student'?'Your Student account and admission application were created. Verify your email, then wait for the institute to approve your course admission.':data.role==='trainer'?'Your Trainer account request was received. Verify your email; the institute must approve Trainer access.':data.role==='professional'?'Your Working Professional account was created. Verify your email to open your work-support portal.':'Admin account created. Verify your email to activate the owner account.';
+  const message=data.role==='student'&&!course?'Your Student account was created. Verify your email to sign in.':data.role==='student'?'Your Student account and admission application were created. Verify your email, then wait for the institute to approve your course admission.':data.role==='trainer'?'Your Trainer account request was received. Verify your email; the institute must approve Trainer access.':data.role==='professional'?'Your Working Professional account was created. Verify your email to open your work-support portal.':'Admin account created. Verify your email to activate the owner account.';
   const result={ok:true,message,delivered};if(config.NODE_ENV==='development'&&!delivered)result.developmentVerificationUrl=link;
   res.status(201).json(result);
 }));

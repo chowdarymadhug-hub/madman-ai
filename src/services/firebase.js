@@ -14,6 +14,6 @@ export async function verifyFirebase(token) {
       !Number.isInteger(payload.auth_time) || payload.auth_time > now || now-payload.auth_time > 600) return null;
   const provider = payload.firebase?.sign_in_provider;
   if (['password','google.com'].includes(provider) && payload.email_verified === true &&
-      typeof payload.email === 'string' && payload.email) return {email:payload.email};
+      typeof payload.email === 'string' && payload.email) return {email:payload.email,uid:payload.sub};
   return null;
 }

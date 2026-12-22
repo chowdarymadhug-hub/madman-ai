@@ -226,3 +226,40 @@ test('working professionals can verify and access their support portal',async()=
   const dashboard=await guest.get('/api/v1/professional/dashboard').expect(200);
   assert.equal(dashboard.body.profile.primaryTechnology,'Python');
 });
+
+test('student account-only sign-up requires verification and matches the Student portal',async()=>{
+  const agent=request.agent(app);
+  const csrf=(await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken;
+  const email='account-only@example.com',password='account-only-test-password';
+  const login=expectedPortal=>agent.post('/api/v1/auth/login').set('x-csrf-token',csrf).send({email,password,expectedPortal});
+  const registered=await agent.post('/api/v1/auth/register').set('x-csrf-token',csrf)
+    .send({role:'student',fullName:'Account Only Student',email,password,phone:'9876543219',consent:true}).expect(201);
+  assert.equal(db.prepare('SELECT COUNT(*) AS total FROM admission_applications WHERE email=?').get(email).total,0);
+  await login('student').expect(403);
+  const token=new URL(registered.body.developmentVerificationUrl).searchParams.get('token');
+  await agent.post('/api/v1/auth/verify-email').set('x-csrf-token',csrf).send({token}).expect(200);
+  await login('trainer').expect(403);
+  assert.equal((await login('student').expect(200)).body.user.role,'student');
+  await agent.get('/api/v1/trainer/dashboard').expect(403);
+});
+
+test('Firebase sign-in rejects invalid credentials before creating a portal session',async()=>{
+  const agent=request.agent(app);
+  const csrf=(await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken;
+  await agent.post('/api/v1/auth/login/firebase').set('x-csrf-token',csrf)
+    .send({idToken:'invalid',expectedPortal:'student'}).expect(401);
+  assert.equal((await agent.get('/api/v1/auth/me').expect(200)).body.user,null);
+});
+
+test('admin pages require an authenticated admin session',async()=>{
+  await request(app).get('/admin/users').expect(302).expect('Location','/admin-access');
+  for(const [email,password,status] of [
+    ['account-only@example.com','account-only-test-password',403],
+    ['owner-test@example.com','test-passphrase-longer-than-14',200]
+  ]){
+    const agent=request.agent(app);
+    const csrf=(await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken;
+    await agent.post('/api/v1/auth/login').set('x-csrf-token',csrf).send({email,password}).expect(200);
+    await agent.get('/admin/users').expect(status);
+  }
+});

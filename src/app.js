@@ -1,3 +1,4 @@
+import { getAuthUser } from './middleware/auth.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -52,7 +53,14 @@ export function createApp(){
   app.use('/api/v1',csrfProtection,apiRouter);
 
   app.use('/assets',express.static(path.join(projectRoot,'assets'),{fallthrough:false,maxAge:config.isProduction?'1d':0,immutable:false,dotfiles:'deny'}));
-  app.get(['/', '/index.html','/verify-email','/reset-password'],(_req,res)=>res.sendFile(path.join(projectRoot,'index.html')));
+  app.get(/^\/admin\/(overview|users|admissions|students|courses|batches|assessments|support-tickets|learner-chat|professional-support|billing|placements|branches|reports|audit-logs|backups)\/?$/,(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const user=getAuthUser(req.session?.userId);
+    if(!user)return res.redirect('/admin-access');
+    if(user.role!=='admin')return res.status(403).send('Admin access required.');
+    return res.sendFile(path.join(projectRoot,'index.html'));
+  });
+  app.get(['/', '/index.html','/student-access','/trainer-access','/staff-access','/admin-access','/verify-email','/reset-password'],(_req,res)=>res.sendFile(path.join(projectRoot,'index.html')));
   app.use('/storage',(_req,res)=>res.status(404).end());
   app.use(notFound);
   app.use(errorHandler);
