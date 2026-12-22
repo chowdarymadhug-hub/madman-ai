@@ -1,0 +1,8 @@
+**
+!index.html
+!assets/
+!assets/**
+!spring-backend/
+!spring-backend/pom.xml
+!spring-backend/src/
+!spring-backend/src/**
