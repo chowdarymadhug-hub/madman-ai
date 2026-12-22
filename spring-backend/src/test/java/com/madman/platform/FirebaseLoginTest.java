@@ -1,0 +1,111 @@
+package com.madman.platform;
+
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(properties = {
+        "madman.spring-auth=true",
+        "SESSION_SECRET=integration-test-session-secret-0123456789",
+        "spring.datasource.url=jdbc:sqlite::memory:",
+        "spring.datasource.hikari.maximum-pool-size=1"
+})
+@AutoConfigureMockMvc
+class FirebaseLoginTest {
+    private static final String SECRET = "integration-test-session-secret-0123456789";
+    private static final String PATH = "/api/v1/auth/login/firebase";
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate db;
+    @MockitoBean FirebaseTokens tokens;
+
+    @BeforeEach
+    void setup() {
+        db.execute("CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT,expired INTEGER)");
+        db.execute("CREATE TABLE IF NOT EXISTS users(id TEXT,email TEXT,full_name TEXT,phone TEXT,branch_id TEXT,is_owner_admin INTEGER,status TEXT,email_verified_at TEXT,last_login_at TEXT)");
+        db.execute("CREATE TABLE IF NOT EXISTS roles(id INTEGER,code TEXT,label TEXT)");
+        db.execute("CREATE TABLE IF NOT EXISTS user_roles(user_id TEXT,role_id INTEGER)");
+        db.execute("CREATE TABLE IF NOT EXISTS trainers(user_id TEXT,active INTEGER)");
+        db.execute("CREATE TABLE IF NOT EXISTS permissions(id INTEGER,code TEXT)");
+        db.execute("CREATE TABLE IF NOT EXISTS role_permissions(role_id INTEGER,permission_id INTEGER)");
+        db.execute("CREATE TABLE IF NOT EXISTS user_permissions(user_id TEXT,permission_id INTEGER,branch_id TEXT,effect TEXT)");
+        db.execute("CREATE TABLE IF NOT EXISTS audit_logs(actor_id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,metadata_json TEXT)");
+        for (String table : new String[]{"sessions", "users", "roles", "user_roles", "trainers", "audit_logs"})
+            db.execute("DELETE FROM " + table);
+        db.update("INSERT INTO sessions VALUES('original','{\"csrfToken\":\"test-csrf\"}',?)", System.currentTimeMillis()+60000);
+        db.update("INSERT INTO roles VALUES(1,'student','Student'),(2,'trainer','Trainer'),(3,'admin','Admin')");
+        db.update("INSERT INTO users VALUES('student-id','learner@example.com','Learner',NULL,NULL,0,'Active','verified',NULL)");
+        db.update("INSERT INTO user_roles VALUES('student-id',1)");
+        when(tokens.verify("test-token")).thenReturn(Optional.of(new FirebaseTokens.Identity("firebase-uid", "learner@example.com")));
+    }
+
+    @Test
+    void validIdentityRotatesSessionAndWritesExpressCompatibleCookie() throws Exception {
+        var result = mvc.perform(request("student"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value("student")).andReturn();
+        String cookie = result.getResponse().getHeader("Set-Cookie");
+        assertThat(cookie).contains("HttpOnly", "SameSite=Lax");
+        String signed = URLDecoder.decode(cookie.substring("madman.sid=".length(), cookie.indexOf(';')), StandardCharsets.UTF_8);
+        String id = signed.substring(2, signed.indexOf('.'));
+        assertThat(signed).isEqualTo("s:" + id + "." + URLDecoder.decode(signature(id), StandardCharsets.UTF_8));
+        assertThat(db.queryForObject("SELECT json_extract(sess,'$.userId') FROM sessions WHERE sid=?", String.class, id))
+                .isEqualTo("student-id");
+        assertThat(db.queryForObject("SELECT count(*) FROM sessions WHERE sid='original'", Integer.class)).isZero();
+    }
+
+    @Test
+    void rejectsTheWrongPortalAndPreservesTheCurrentSession() throws Exception {
+        mvc.perform(request("trainer")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("PORTAL_MISMATCH"));
+        assertThat(db.queryForObject("SELECT count(*) FROM sessions WHERE sid='original'", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void rejectsAnUnapprovedTrainer() throws Exception {
+        db.update("UPDATE user_roles SET role_id=2");
+        db.update("INSERT INTO trainers VALUES('student-id',0)");
+        mvc.perform(request("trainer")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("PORTAL_REQUIRED"));
+    }
+
+    @Test
+    void rejectsAdminWithAnUnlinkedFirebaseIdentity() throws Exception {
+        db.update("UPDATE user_roles SET role_id=3");
+        mvc.perform(request("admin")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("ADMIN_IDENTITY_REQUIRED"));
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request(String role) throws Exception {
+        return post(PATH)
+                .cookie(new Cookie("madman.sid", "s:original." + signature("original")))
+                .header("X-CSRF-Token", "test-csrf")
+                .contentType("application/json")
+                .content("{\"idToken\":\"test-token\",\"expectedPortal\":\"" + role + "\"}");
+    }
+
+    private static String signature(String id) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        return Base64.getEncoder().withoutPadding().encodeToString(mac.doFinal(id.getBytes(StandardCharsets.UTF_8)))
+                .replace("+", "%2B").replace("/", "%2F");
+    }
+}
