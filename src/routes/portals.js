@@ -100,7 +100,8 @@ student.post('/ai/conversations/:id/messages',asyncRoute(async(req,res)=>{
   const text=String(req.body.message||'').trim();
   if(text.length<1||text.length>6000)return bad(res,'MESSAGE_INVALID','Enter a question up to 6,000 characters.');
   const history=db.prepare('SELECT role,content FROM ai_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 10').all(convo.id).reverse();
-  const result=await askLearningTutor(history,text);
+  const courses=db.prepare(`SELECT c.name,c.level,c.duration,c.short_description AS description FROM courses c WHERE c.status='Published' ORDER BY c.name`).all();
+  const result=await askLearningTutor(history,text,courses);
   if(result.error)return bad(res,result.error,result.message,result.error==='AI_NOT_CONFIGURED'?503:502);
   db.transaction(()=>{
     const add=db.prepare('INSERT INTO ai_messages(id,conversation_id,role,content) VALUES(?,?,?,?)');

@@ -1,7 +1,8 @@
 import { config } from '../config/env.js';
 
-export async function askLearningTutor(history,question){
+export async function askLearningTutor(history,question,courses=[]){
   if(!config.aiEnabled)return {error:'AI_NOT_CONFIGURED',message:'Ask AI is unavailable until an administrator configures the OpenAI API key.'};
+  const courseContext=courses.length?`\n\nCurrent MADMAN AI course catalogue:\n${courses.map(course=>`- ${course.name}: ${course.level||'Level to confirm'}, ${course.duration||'Duration to confirm'}. ${course.description||'Course details to confirm.'}`).join('\n')}`:'';
   const input=[...history,{role:'user',content:question}].map(message=>({
     role:message.role,content:[{type:'input_text',text:message.content}]
   }));
@@ -11,7 +12,7 @@ export async function askLearningTutor(history,question){
       method:'POST',headers:{Authorization:`Bearer ${config.OPENAI_API_KEY}`,'Content-Type':'application/json'},
       signal:AbortSignal.timeout(45000),
       body:JSON.stringify({model:config.OPENAI_MODEL,store:false,
-        instructions:'You are a patient IT learning tutor. Explain Java, Python, SQL, Snowflake, Azure, AWS, data engineering and interview preparation clearly. Give safe educational code. Never request credentials, confidential employer information or production secrets.',
+        instructions:`You are a patient IT learning tutor for MADMAN AI Technologies. Answer course, technology and interview questions clearly. Use the current course catalogue below when a question concerns MADMAN AI courses. Do not invent course availability, fees, schedules or enrolment details. Give safe educational code. Never request credentials, confidential employer information or production secrets.${courseContext}`,
         input,max_output_tokens:1800})
     });
   }catch{return {error:'AI_CONNECTION_ERROR',message:'Could not connect to the AI service. Please try again.'}}

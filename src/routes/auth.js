@@ -1,3 +1,4 @@
+import {verifyFirebase} from '../services/firebase.js';
 import { Router } from 'express';
 import argon2 from 'argon2';
 import { createHash,randomBytes,randomUUID,timingSafeEqual } from 'node:crypto';
@@ -15,9 +16,6 @@ function bad(status,code,message){const e=new Error(message);e.statusCode=status
 function sessionView(user){return {id:user.id,email:user.email,fullName:user.fullName,phone:user.phone,role:user.role,roleLabel:user.roleLabel,branchId:user.branchId,isOwnerAdmin:user.isOwnerAdmin,permissions:user.permissions,permissionScopes:user.permissionScopes}}
 const roleId=code=>db.prepare('SELECT id FROM roles WHERE code=?').get(code)?.id;
 const mailHtml=(title,message,link)=>`<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#25213d"><h2>${title}</h2><p>${message}</p><p><a href="${link}" style="display:inline-block;padding:12px 18px;background:#7046bd;color:white;border-radius:8px;text-decoration:none">Continue securely</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this message.</p></div>`;
-const normalizePhone=value=>{let digits=String(value||'').replace(/[^0-9]/g,'');if(digits.length===10)digits='91'+digits;return `+${digits}`};
-function findPhoneAccount(phone){const digits=phone.replace(/\D/g,''),variants=digits.startsWith('91')&&digits.length===12?[digits,digits.slice(2)]:[digits],expr="replace(replace(replace(replace(replace(phone,'+',''),' ',''),'-',''),'(',''),')','')";return db.prepare(`SELECT u.id,u.status,u.email_verified_at AS emailVerifiedAt,r.code AS role FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE ${expr} IN (${variants.map(()=>'?').join(',')}) ORDER BY CASE WHEN r.code='student' THEN 0 ELSE 1 END LIMIT 1`).get(...variants)}
-async function deliverOtp(phone,code){if(!config.smsEnabled)throw bad(503,'SMS_NOT_CONFIGURED','Mobile OTP is unavailable until the institute configures its SMS provider. Use Login with Email instead.');const endpoint=`https://api.twilio.com/2010-04-01/Accounts/${config.TWILIO_ACCOUNT_SID}/Messages.json`,auth=Buffer.from(`${config.TWILIO_ACCOUNT_SID}:${config.TWILIO_AUTH_TOKEN}`).toString('base64');const form=new URLSearchParams({To:phone,From:config.TWILIO_FROM_NUMBER,Body:`Madman AI Technologies verification code: ${code}. It expires in 5 minutes. Do not share it.`});const response=await fetch(endpoint,{method:'POST',headers:{Authorization:`Basic ${auth}`,'Content-Type':'application/x-www-form-urlencoded'},body:form});if(!response.ok){const error=await response.text();console.error('SMS provider returned',response.status,error.slice(0,300));throw bad(502,'SMS_DELIVERY_FAILED','We could not deliver the verification code. Please try again later.')}}
 
 router.get('/csrf',(req,res)=>{res.set('Cache-Control','no-store');res.json({csrfToken:issueCsrf(req)})});
 router.get('/me',(req,res)=>{
@@ -26,31 +24,19 @@ router.get('/me',(req,res)=>{
   res.set('Cache-Control','no-store');res.json({user:sessionView(user),csrfToken:issueCsrf(req)});
 });
 
-router.post('/otp/request',asyncRoute(async(req,res)=>{
-  const phone=normalizePhone(req.body.phone);if(!/^\+[1-9][0-9]{9,14}$/.test(phone))return res.status(400).json({error:{code:'PHONE_INVALID',message:'Enter a valid mobile number with country code.'}});
-  if(!config.smsEnabled)return res.status(503).json({error:{code:'SMS_NOT_CONFIGURED',message:'Mobile OTP is unavailable until the institute configures its SMS provider. Use Login with Email instead.'}});
-  const recent=db.prepare("SELECT created_at AS createdAt FROM auth_phone_otps WHERE phone=? AND created_at>datetime('now','-15 minutes') ORDER BY created_at DESC LIMIT 5").all(phone);if(recent.length>=5)return res.status(429).json({error:{code:'OTP_LIMIT',message:'Too many codes requested. Try again after 15 minutes.'}});if(recent[0]&&Date.now()-Date.parse(recent[0].createdAt)<60000)return res.status(429).json({error:{code:'OTP_COOLDOWN',message:'Wait one minute before requesting another code.'}});
-  const existing=findPhoneAccount(phone);if(existing&&existing.role!=='student')return res.status(409).json({error:{code:'PHONE_IN_USE',message:'This number belongs to a non-student portal. Use email sign-in.'}});if(existing&&existing.status!=='Active')return res.status(403).json({error:{code:'ACCOUNT_NOT_READY',message:'Your student account is not active. Contact the institute.'}});
-  const code=String(randomBytes(4).readUInt32BE(0)%1000000).padStart(6,'0'),id=randomUUID();db.prepare('INSERT INTO auth_phone_otps(id,phone,code_hash,intent,expires_at) VALUES(?,?,?,?,?)').run(id,phone,digest(`${id}:${code}`),existing?'login':'signup',new Date(Date.now()+5*60*1000).toISOString());
-  try{await deliverOtp(phone,code)}catch(error){db.prepare('DELETE FROM auth_phone_otps WHERE id=?').run(id);throw error}res.json({ok:true,message:'Verification code sent. It expires in five minutes.',intent:existing?'login':'signup'});
-}));
-router.post('/otp/verify',asyncRoute(async(req,res)=>{
-  const phone=normalizePhone(req.body.phone),code=String(req.body.code||'').trim();if(!/^\+[1-9][0-9]{9,14}$/.test(phone)||!/^\d{6}$/.test(code))return res.status(400).json({error:{code:'OTP_INVALID',message:'Enter the phone number and six-digit code.'}});
-  const row=db.prepare("SELECT id,code_hash,intent,attempts FROM auth_phone_otps WHERE phone=? AND consumed_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1").get(phone,new Date().toISOString());if(!row)return res.status(400).json({error:{code:'OTP_EXPIRED',message:'Code expired or was not found. Request a new one.'}});if(row.attempts>=5){db.prepare('UPDATE auth_phone_otps SET consumed_at=strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\') WHERE id=?').run(row.id);return res.status(429).json({error:{code:'OTP_ATTEMPTS',message:'Too many incorrect codes. Request another code.'}})}
-  if(digest(`${row.id}:${code}`)!==row.code_hash){db.prepare('UPDATE auth_phone_otps SET attempts=attempts+1 WHERE id=?').run(row.id);return res.status(400).json({error:{code:'OTP_INVALID',message:'That code is incorrect.'}})}db.prepare("UPDATE auth_phone_otps SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").run(row.id);
-  const existing=findPhoneAccount(phone);if(existing){if(existing.role!=='student')return res.status(409).json({error:{code:'PHONE_IN_USE',message:'This number belongs to a non-student portal. Use email sign-in.'}});if(existing.status!=='Active')return res.status(403).json({error:{code:'ACCOUNT_NOT_READY',message:'Your student account is not active yet.'}});db.prepare("UPDATE users SET phone_verified_at=COALESCE(phone_verified_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE id=?").run(existing.id);await asyncSession('regenerate',req);req.session.userId=existing.id;req.session.csrfToken=issueCsrf(req);await asyncSession('save',req);return res.json({ok:true,intent:'login',user:sessionView(getAuthUser(existing.id)),csrfToken:req.session.csrfToken})}
-  req.session.verifiedPhone=phone;req.session.verifiedPhoneAt=Date.now();await asyncSession('save',req);res.json({ok:true,intent:'signup',message:'Phone verified. Complete your Student profile to create your account.'});
-}));
-router.post('/register/phone',asyncRoute(async(req,res)=>{
-  const phone=String(req.session?.verifiedPhone||'');if(!phone||Date.now()-Number(req.session.verifiedPhoneAt||0)>10*60*1000)return res.status(403).json({error:{code:'PHONE_VERIFICATION_REQUIRED',message:'Verify your mobile number first.'}});
-  const data=zodParse(schemas.selfRegistration,{...req.body,role:'student',phone,consent:req.body.consent===true});if(data.consent!==true)return res.status(400).json({error:{code:'CONSENT_REQUIRED',message:'Accept the privacy notice to continue.'}});if(db.prepare('SELECT 1 FROM users WHERE email=? COLLATE NOCASE').get(data.email))return res.status(409).json({error:{code:'EMAIL_EXISTS',message:'An account already uses this email. Try Login with Email.'}});if(db.prepare('SELECT 1 FROM users WHERE phone=?').get(phone))return res.status(409).json({error:{code:'PHONE_IN_USE',message:'This number already has an account. Use Continue with OTP.'}});
-  const branch=db.prepare("SELECT id FROM branches WHERE id=? AND status='Active'").get(data.branchId),course=db.prepare("SELECT id,name FROM courses WHERE id=? AND status='Published'").get(data.courseId);if(!branch||!course)return res.status(400).json({error:{code:'APPLICATION_REQUIRED',message:'Choose an available training centre and course.'}});
-  const userId=randomUUID(),studentId=randomUUID(),applicationId=randomUUID(),hash=await argon2.hash(data.password,{type:argon2.argon2id,memoryCost:19456,timeCost:2,parallelism:1});db.transaction(()=>{db.prepare(`INSERT INTO users(id,email,password_hash,full_name,phone,status,phone_verified_at,branch_id) VALUES(?,?,?,?,?,'Active',strftime('%Y-%m-%dT%H:%M:%fZ','now'),?)`).run(userId,data.email,hash,data.fullName,phone,branch.id);db.prepare('INSERT INTO user_roles(user_id,role_id) VALUES(?,?)').run(userId,roleId('student'));db.prepare('INSERT INTO notification_preferences(user_id) VALUES(?)').run(userId);db.prepare('INSERT INTO students(id,user_id,branch_id) VALUES(?,?,?)').run(studentId,userId,branch.id);db.prepare(`INSERT INTO admission_applications(id,reference,full_name,email,phone,course_id,course_name,branch_id,mode,notes,student_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(applicationId,reference('ADM'),data.fullName,data.email,phone,course.id,course.name,branch.id,data.mode||null,'Mobile verified student signup',userId)});
-  const emailToken=randomBytes(32).toString('base64url');
-  db.prepare('UPDATE users SET email_verification_hash=?,email_verification_expires_at=? WHERE id=?').run(digest(emailToken),new Date(Date.now()+30*60*1000).toISOString(),userId);
-  const link=`${config.APP_BASE_URL}/verify-email?token=${encodeURIComponent(emailToken)}`;
-  if(emailEnabled())try{await sendConfiguredEmail({to:data.email,subject:'Verify your Madman AI Technologies email',text:`Verify your email: ${link}`})}catch(error){console.error('Verification email delivery failed:',error.message)}
-  delete req.session.verifiedPhone;delete req.session.verifiedPhoneAt;await asyncSession('regenerate',req);req.session.userId=userId;req.session.csrfToken=issueCsrf(req);await asyncSession('save',req);audit(req,'register','user',userId,{role:'student',verifiedPhone:true});res.status(201).json({ok:true,message:'Student account created. Verify your email to enable email sign-in.',user:sessionView(getAuthUser(userId)),csrfToken:req.session.csrfToken});
+router.post('/login/firebase',asyncRoute(async(req,res)=>{
+  const identity = await verifyFirebase(req.body?.idToken).catch(()=>null);
+  if (!identity) throw bad(401,'FIREBASE_INVALID','Firebase verification failed. Sign in again.');
+  const row=db.prepare('SELECT id FROM users WHERE email=? COLLATE NOCASE AND email_verified_at IS NOT NULL').get(identity.email);
+  const user=getAuthUser(row?.id);
+  if (!user) throw bad(403,'PORTAL_REQUIRED','Create and verify a portal account with the same email first. Trainers also need approval.');
+  await asyncSession('regenerate',req);
+  req.session.userId=user.id;
+  req.session.csrfToken=issueCsrf(req);
+  await asyncSession('save',req);
+  db.prepare("UPDATE users SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").run(user.id);
+  audit(req,'login','user',user.id,{provider:'firebase'});
+  res.set('Cache-Control','no-store').json({intent:'login',user:sessionView(user),csrfToken:req.session.csrfToken});
 }));
 
 router.post('/login',asyncRoute(async(req,res)=>{

@@ -22,13 +22,13 @@ export function createApp(){
   app.use(helmet({
     contentSecurityPolicy:{directives:{
       defaultSrc:["'self'"],baseUri:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"],
-      scriptSrc:["'self'","'unsafe-inline'",'https://unpkg.com','https://cdnjs.cloudflare.com','https://checkout.razorpay.com'],
+      scriptSrc:['https://www.gstatic.com','https://apis.google.com','https://www.google.com','https://www.recaptcha.net',"'self'","'unsafe-inline'",'https://unpkg.com','https://cdnjs.cloudflare.com','https://checkout.razorpay.com'],
       styleSrc:["'self'","'unsafe-inline'",'https://unpkg.com'],
-      imgSrc:["'self'",'data:','blob:','https://*.tile.openstreetmap.org','https://tile.openstreetmap.org','https://server.arcgisonline.com','https://unpkg.com'],
-      connectSrc:["'self'",'https://nominatim.openstreetmap.org','https://*.tile.openstreetmap.org','https://api.razorpay.com'],
-      fontSrc:["'self'",'data:','https://unpkg.com'],frameSrc:["'self'",'https://api.razorpay.com','https://checkout.razorpay.com','https://www.youtube-nocookie.com','https://player.vimeo.com'],
+      imgSrc:['https://www.gstatic.com','https://www.google.com',"'self'",'data:','blob:','https://*.tile.openstreetmap.org','https://tile.openstreetmap.org','https://server.arcgisonline.com','https://unpkg.com'],
+      connectSrc:['https://identitytoolkit.googleapis.com','https://securetoken.googleapis.com','https://www.googleapis.com','https://www.google.com','https://www.recaptcha.net','https://madman-ai-technologies.firebaseapp.com',"'self'",'https://nominatim.openstreetmap.org','https://*.tile.openstreetmap.org','https://api.razorpay.com'],
+      fontSrc:["'self'",'data:','https://unpkg.com'],frameSrc:['https://madman-ai-technologies.firebaseapp.com','https://www.google.com','https://www.recaptcha.net','https://recaptcha.google.com',"'self'",'https://api.razorpay.com','https://checkout.razorpay.com','https://www.youtube-nocookie.com','https://player.vimeo.com'],
       mediaSrc:["'self'",'blob:','https:']
-    }},crossOriginEmbedderPolicy:false
+    }},crossOriginEmbedderPolicy:false,crossOriginOpenerPolicy:{policy:'same-origin-allow-popups'}
   }));
   app.use('/api/v1/payments/webhook',express.raw({type:'application/json',limit:'256kb'}),razorpayWebhook);
   app.use(express.json({limit:'256kb'}));
@@ -44,7 +44,6 @@ export function createApp(){
   app.use('/api/v1/auth/register',authLimiter);
   app.use(['/api/v1/auth/password/forgot','/api/v1/auth/password/reset','/api/v1/auth/verify-email','/api/v1/auth/complete-invitation'],rateLimit({windowMs:15*60*1000,limit:20,skip:()=>!config.isProduction,standardHeaders:'draft-8',legacyHeaders:false,message:{error:{code:'RATE_LIMIT',message:'Too many requests. Please wait and try again.'}}}));
   app.use('/api/v1/auth/verification/resend',rateLimit({windowMs:15*60*1000,limit:5,standardHeaders:'draft-8',legacyHeaders:false,message:{error:{code:'RATE_LIMIT',message:'Please wait before requesting another verification email.'}}}));
-  app.use('/api/v1/auth/otp',rateLimit({windowMs:15*60*1000,limit:5,standardHeaders:'draft-8',legacyHeaders:false,message:{error:{code:'RATE_LIMIT',message:'Too many OTP requests. Wait before trying again.'}}}));
   app.get('/api/v1/health',(_req,res)=>{
     try{db.prepare('SELECT 1 FROM schema_migrations LIMIT 1').get();res.set('Cache-Control','no-store').json({status:'ok',version:'1.0.0',database:'connected'})}
     catch{res.status(503).json({status:'unavailable',database:'unavailable'})}

@@ -11,9 +11,11 @@ test('tutor sends server-side context and reads response output',async t=>{
     const body=JSON.parse(options.body);
     assert.equal(body.model,'test-model');assert.equal(body.store,false);
     assert.equal(body.input.at(-1).content[0].text,'Explain SQL');
+    assert.match(body.instructions,/MADMAN AI Technologies/);
+    assert.match(body.instructions,/AWS Data Engineering/);
     return Response.json({output:[{content:[{type:'output_text',text:'SQL queries data.'}]}]});
   });
-  assert.deepEqual(await askLearningTutor([{role:'assistant',content:'Hello'}],'Explain SQL'),{answer:'SQL queries data.'});
+  assert.deepEqual(await askLearningTutor([{role:'assistant',content:'Hello'}],'Explain SQL',[{name:'AWS Data Engineering',level:'Intermediate',duration:'8 weeks',description:'Cloud data pipelines.'}]),{answer:'SQL queries data.'});
   assert.equal(fetch.mock.callCount(),1);
 });
 

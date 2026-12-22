@@ -31,6 +31,7 @@
     "express-session": "^1.19.0",
     "file-type": "^22.3.0",
     "helmet": "^9.0.0",
+    "jose": "^6.3.1",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.7",
     "pdfjs-dist": "^6.5.438",
