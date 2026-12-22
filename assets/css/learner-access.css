@@ -1,0 +1,40 @@
+body.training-app .la-intro { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:0 0 18px }
+body.training-app .la-intro h2 { margin:5px 0; font-size:26px }
+body.training-app .la-intro p,body.training-app .la-person p { color:var(--ws-muted); margin:4px 0 }
+body.training-app .la-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:18px }
+body.training-app .la-layout { display:grid; grid-template-columns:minmax(220px,300px) minmax(0,1fr); gap:18px; align-items:start }
+body.training-app .la-directory { background:var(--ws-panel); border:1px solid var(--ws-border); border-radius:14px; padding:16px; min-width:0 }
+body.training-app .la-directory h3 { margin:0 0 12px }
+body.training-app [data-la-list] { max-height:62vh; overflow:auto; margin-top:12px }
+body.training-app .la-field,body.training-app .la-form { display:grid; gap:7px; min-width:0 }
+body.training-app .la-field { font-size:13px; color:var(--ws-muted); margin-bottom:8px }
+body.training-app .la-form { gap:10px; margin:12px 0; max-width:620px }
+body.training-app .la-form .btn { justify-self:start }
+body.training-app .la-form input:not([type=checkbox]),body.training-app .la-form select,body.training-app .la-form textarea,body.training-app .la-field input,body.training-app .la-field select { width:100%; box-sizing:border-box }
+body.training-app .la-student { display:flex; text-align:left; align-items:center; gap:10px; width:100%; padding:10px 7px; border:1px solid transparent; border-bottom-color:var(--ws-border); background:transparent; color:var(--ws-text); border-radius:7px; transform:none }
+body.training-app .la-student.selected,body.training-app .la-student:hover { background:var(--ws-hover); border-color:var(--ws-border) }
+body.training-app .la-student > span:last-child { min-width:0; overflow-wrap:anywhere }
+body.training-app .la-student small,body.training-app .la-row small { display:block; margin-top:3px }
+body.training-app .la-avatar { flex:none; width:35px; height:35px; border-radius:50%; background:var(--ws-hover); color:var(--ws-blue); display:grid; place-items:center; font-weight:700 }
+body.training-app .la-person { display:flex; align-items:center; gap:14px; padding:16px; border:1px solid var(--ws-border); border-radius:14px; background:var(--ws-panel) }
+body.training-app .la-person .la-avatar { width:50px; height:50px; font-size:22px }
+body.training-app .la-person h2 { margin:0; font-size:21px }
+body.training-app .la-detail { min-width:0 }
+body.training-app .la-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0 }
+body.training-app .la-tabs [aria-current=page] { color:var(--ws-blue); border-color:var(--ws-blue) }
+body.training-app .la-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 0; border-bottom:1px solid var(--ws-border); overflow-wrap:anywhere }
+body.training-app .la-check { display:flex; align-items:center; gap:8px; padding:5px 0 }
+body.training-app .la-message,body.training-app .la-success { color:var(--ws-blue); margin:0 }
+@media(max-width:850px) {
+  body.training-app .la-layout { grid-template-columns:1fr }
+  body.training-app [data-la-list] { max-height:230px }
+}
+@media(max-width:560px) {
+  body.training-app .la-intro { align-items:flex-start; flex-direction:column }
+  body.training-app .la-stats { grid-template-columns:1fr }
+}
+@media(min-width:561px) {
+  body.student-app #page-dashboard .side { overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; height:calc(100vh - 44px); max-height:calc(100vh - 44px) }
+  body.student-app #page-dashboard .side > * { flex-shrink:0 }
+}
+body.training-app .la-tabs [aria-current=page] { background:var(--ws-hover); outline:1px solid var(--ws-blue); outline-offset:-1px }

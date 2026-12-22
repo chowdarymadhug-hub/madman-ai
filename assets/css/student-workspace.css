@@ -1,0 +1,216 @@
+body.student-app #page-dashboard {
+  --ws-bg:#f5f6f8; --ws-panel:#fff; --ws-border:#dce1e7; --ws-text:#20262d;
+  --ws-muted:#606d79; --ws-input:#fff; --ws-blue:#347fd8; --ws-hover:#e7f0ff;
+  background:var(--ws-bg); color:var(--ws-text); padding:0 0 32px;
+}
+body.student-app #page-dashboard[data-portal-theme="dark"] {
+  --ws-bg:#0d0e0e; --ws-panel:#151616; --ws-border:#2c2d2d; --ws-text:#f1f1f1;
+  --ws-muted:#a4a4a4; --ws-input:#171818; --ws-blue:#64a7fa; --ws-hover:#182b42;
+}
+body.student-app #page-dashboard.active { display:block }
+body.student-app #page-dashboard > .section-head {
+  margin:0 24px 0 96px; padding:12px 0 8px; min-height:44px;
+}
+body.student-app #page-dashboard > .section-head h2 { color:var(--ws-text); font-size:22px; font-weight:700 }
+body.student-app #page-dashboard .dash-layout {
+  display:grid; grid-template-columns:72px minmax(0,1fr); gap:0; align-items:start;
+}
+body.student-app #page-dashboard .side {
+  position:sticky; top:0; height:100vh; max-height:100vh; width:72px;
+  display:flex; flex-direction:column; align-items:center; gap:7px;
+  padding:14px 8px; border:0; border-right:1px solid var(--ws-border);
+  border-radius:0; background:var(--ws-panel); overflow:visible;
+}
+body.student-app .student-sidebar-brand { padding:0 0 12px; justify-content:center }
+body.student-app .student-sidebar-brand > span:last-child { display:none }
+body.student-app .student-brand-mark {
+  width:40px; height:38px; border-radius:6px; background:#173655; color:#7eb8ff;
+  box-shadow:none; font-size:21px;
+}
+body.student-app #page-dashboard .student-nav-btn,
+body.student-app #page-dashboard .student-notification-link {
+  width:44px; height:44px; min-height:44px; padding:10px; margin:0;
+  display:grid; place-items:center; border:0; border-radius:9px;
+  color:var(--ws-muted); background:transparent; position:relative; transform:none;
+}
+body.student-app #page-dashboard .student-nav-btn > span:not(.student-nav-icon),
+body.student-app #page-dashboard .student-notification-link > span:not(.student-nav-icon) {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+body.student-app .student-nav-icon { width:21px; height:21px; color:inherit }
+body.student-app .student-nav-icon svg { width:21px; height:21px }
+body.student-app #page-dashboard .student-nav-btn:hover,
+body.student-app #page-dashboard .student-notification-link:hover,
+body.student-app #page-dashboard .student-nav-btn.active {
+  color:var(--ws-blue); background:var(--ws-hover); transform:none;
+}
+body.student-app .student-sidebar-bottom {
+  display:block!important; margin-top:auto; padding:10px 0 0; width:44px; border-color:var(--ws-border);
+}
+body.student-app .student-theme-switch {
+  width:42px; height:42px; border:0; padding:0; border-radius:9px; background:transparent;
+  color:var(--ws-muted); display:grid; place-items:center;
+}
+body.student-app .student-theme-switch span { display:none!important }
+body.student-app .student-theme-switch::before { content:'☾'; font-size:23px }
+body.student-app [data-portal-theme="dark"] .student-theme-switch::before { content:'☼' }
+body.student-app .student-user-chip { margin-top:8px; display:grid; place-items:center }
+body.student-app .student-user-chip > div { display:none }
+body.student-app .student-user-chip > span { background:#397ed2; color:white; width:36px; height:36px }
+body.student-app .student-signout { color:var(--ws-muted); cursor:pointer }
+body.student-app .student-avatar-button {
+  width:36px; height:36px; border:0; border-radius:50%; background:#397ed2;
+  color:white; font-weight:700; display:grid; place-items:center; cursor:pointer;
+}
+body.student-app .student-avatar-button:hover,
+body.student-app .student-signout:hover,
+body.student-app .student-theme-switch:hover { color:var(--ws-blue); background:var(--ws-hover) }
+body.student-app .student-list-link {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  width:100%; border:0; background:transparent; color:var(--ws-text);
+  text-align:left; font-weight:650; padding:8px 0; cursor:pointer;
+}
+body.student-app .student-list-link:hover { color:var(--ws-blue) }
+@media(min-width:561px) {
+  body.student-app #page-dashboard .side { overflow-y:auto; overflow-x:hidden; scrollbar-width:thin }
+  body.student-app #page-dashboard .side > * { flex-shrink:0 }
+}
+body.student-app #page-dashboard .dash-main {
+  min-width:0; padding:0 clamp(18px,2.4vw,40px) 24px; color:var(--ws-text);
+}
+body.student-app #page-dashboard :is(.card,.student-panel,.student-stat,.student-course-tile,.student-empty-card,.table-wrap) {
+  background:var(--ws-panel); color:var(--ws-text); border:1px solid var(--ws-border); border-radius:14px; box-shadow:none;
+}
+body.student-app #page-dashboard :is(h2,h3,h4,b,strong) { color:var(--ws-text) }
+body.student-app #page-dashboard :is(.muted,.student-empty-note,.student-content-heading p,.student-welcome p,small) { color:var(--ws-muted) }
+body.student-app #page-dashboard :is(input:not([type=checkbox]):not([type=file]),select,textarea) {
+  background:var(--ws-input); color:var(--ws-text); border:1px solid var(--ws-border); border-radius:6px;
+}
+body.student-app #page-dashboard :is(input,select,textarea):focus-visible,
+body.student-app #page-dashboard button:focus-visible { outline:2px solid var(--ws-blue); outline-offset:2px }
+body.student-app #page-dashboard :is(.btn.secondary,.btn.ghost) { background:var(--ws-hover); color:var(--ws-text); border-color:var(--ws-border) }
+body.student-app #page-dashboard .btn:not(.secondary):not(.ghost) { background:var(--ws-blue); color:#081626; border-radius:7px }
+body.student-app .profile-banner { overflow:hidden; border:1px solid var(--ws-border); border-radius:15px; background:var(--ws-panel); margin-bottom:16px }
+body.student-app .profile-cover {
+  height:100px;
+  background:radial-gradient(ellipse at 88% 130%,#ffc56d 0 20%,transparent 21%),
+    radial-gradient(ellipse at 70% -100%,#c9b9fa 0 40%,transparent 41%),
+    linear-gradient(118deg,#376ec1,#92b5e7 48%,#c6bbf0 74%,#f7be6a);
+}
+body.student-app .profile-header { position:relative; min-height:44px; padding:8px 18px 0 150px; margin-top:-45px; color:white }
+body.student-app .profile-header strong { color:white!important; font-size:21px; text-shadow:0 1px 3px #304b74 }
+body.student-app .profile-avatar {
+  position:absolute; left:26px; top:-28px; width:100px; height:100px; display:grid; place-items:center;
+  border-radius:50%; background:#14263a; border:3px solid #c99548; color:#65aafa; font-size:40px; font-weight:700;
+}
+body.student-app .profile-tabs { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:12px; padding:9px 16px 0 130px }
+body.student-app .profile-tabs button {
+  border:0; border-bottom:2px solid transparent; background:transparent; color:var(--ws-muted);
+  padding:12px 6px; font-weight:650; font-size:13px; cursor:pointer;
+}
+body.student-app .profile-tabs button[aria-selected="true"] { color:var(--ws-text); border-color:var(--ws-blue) }
+body.student-app .profile-layout { display:grid; grid-template-columns:minmax(220px,26%) minmax(0,1fr); gap:16px; align-items:start }
+body.student-app .profile-aside { display:grid; gap:12px }
+body.student-app .profile-aside .student-resume-panel { margin:0 }
+body.student-app .profile-completion { display:flex; align-items:center; gap:14px }
+body.student-app .profile-completion small { display:block; margin-top:4px }
+body.student-app .profile-ring {
+  width:56px; height:56px; flex:none; display:grid; place-items:center; border-radius:50%;
+  background:conic-gradient(var(--ws-blue) var(--progress),var(--ws-border) 0);
+}
+body.student-app .profile-ring b { width:46px; height:46px; display:grid; place-items:center; border-radius:50%; background:var(--ws-panel); font-size:12px }
+body.student-app .profile-content { background:var(--ws-panel); border:1px solid var(--ws-border); border-radius:15px; padding:20px; min-width:0 }
+body.student-app .profile-content h3 { font-size:16px; margin:0 0 18px; padding-bottom:15px; border-bottom:1px solid var(--ws-border) }
+body.student-app .profile-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px 16px }
+body.student-app .profile-fields .field { margin:0; min-width:0 }
+body.student-app .profile-fields label { display:block; color:var(--ws-text); font-size:13px; margin-bottom:7px; font-weight:600 }
+body.student-app .profile-fields input,body.student-app .profile-fields textarea { width:100%; min-height:42px; padding:9px 11px; box-sizing:border-box }
+body.student-app .profile-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; padding-top:14px; border-top:1px solid var(--ws-border) }
+body.student-app .profile-record + .profile-record { margin-top:24px; padding-top:18px; border-top:1px solid var(--ws-border) }
+body.student-app .workspace-summary {
+  display:grid; grid-template-columns:1.4fr 1fr 1fr; gap:0; margin:0 0 18px;
+  border:1px solid var(--ws-border); background:var(--ws-panel); border-radius:15px;
+}
+body.student-app .workspace-summary > div { padding:20px; border-right:1px solid var(--ws-border) }
+body.student-app .workspace-summary > div:last-child { border:0 }
+body.student-app .workspace-summary small,body.student-app .workspace-summary strong { display:block }
+body.student-app .workspace-summary strong { color:var(--ws-blue)!important; font-size:24px; margin:6px 0 }
+body.student-app .workspace-summary .student-progress-track { margin-top:10px }
+body.student-app .workspace-tools { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:16px 0 }
+body.student-app .workspace-tools input { min-width:0; max-width:280px; padding:10px 12px }
+body.student-app .workspace-filters { display:flex; gap:4px; padding:4px; border:1px solid var(--ws-border); border-radius:9px; background:var(--ws-panel) }
+body.student-app .workspace-filters button { color:var(--ws-muted); background:transparent; border:0; border-radius:6px; padding:8px 12px; cursor:pointer; white-space:nowrap }
+body.student-app .workspace-filters button[aria-pressed=true] { color:var(--ws-blue); background:var(--ws-hover); font-weight:700 }
+body.student-app .workspace-card-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
+body.student-app .workspace-item { border:1px solid var(--ws-border); border-radius:15px; background:var(--ws-panel); padding:20px; min-width:0 }
+body.student-app .workspace-item h3 { margin:10px 0; font-size:17px; overflow-wrap:anywhere }
+body.student-app .workspace-item p,body.student-app .workspace-empty p { color:var(--ws-muted); font-size:13px }
+body.student-app .workspace-item summary { color:var(--ws-blue); cursor:pointer; margin-top:12px }
+body.student-app .workspace-item-icon { display:inline-grid; place-items:center; width:38px; height:38px; border-radius:9px; background:var(--ws-hover); color:var(--ws-blue); font-size:20px }
+body.student-app .workspace-badge { display:inline-block; border:1px solid var(--ws-border); border-radius:99px; padding:4px 9px; color:var(--ws-blue); font-size:11px }
+body.student-app .workspace-alert { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px; border-radius:8px; background:#3a2b18; color:#ffbd65; margin-bottom:18px }
+body.student-app .workspace-alert small { display:block; margin-top:4px; color:inherit!important }
+body.student-app .workspace-alert b { color:inherit!important }
+body.student-app .workspace-empty { display:flex; align-items:center; justify-content:center; gap:14px; padding:26px 12px; margin-bottom:14px }
+body.student-app .workspace-no-results { color:var(--ws-muted) }
+body.student-app [hidden] { display:none!important }
+.portal-menu-collapsed #dashSide { display:none!important }
+#dashLayout.portal-menu-collapsed { grid-template-columns:minmax(0,1fr)!important }
+@media(max-width:850px) {
+  body.student-app #page-dashboard .dash-layout { grid-template-columns:60px minmax(0,1fr) }
+  body.student-app #page-dashboard .side { width:60px; padding:10px 5px }
+  body.student-app #page-dashboard > .section-head { margin-left:76px }
+  body.student-app #page-dashboard .dash-main { padding:0 14px 20px }
+  body.student-app .profile-layout { grid-template-columns:minmax(155px,27%) minmax(0,1fr) }
+  body.student-app .profile-aside { grid-template-columns:1fr }
+  body.student-app .workspace-card-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@media(max-width:560px) {
+  body.student-app #page-dashboard .dash-layout { display:flex; flex-direction:column }
+  body.student-app #page-dashboard .side { position:sticky; top:0; z-index:4; width:100%; height:auto; max-height:none; flex-direction:row; overflow:auto; padding:5px; border-bottom:1px solid var(--ws-border) }
+  body.student-app .student-sidebar-brand,body.student-app .student-user-chip > span { display:none }
+  body.student-app .student-user-chip { display:grid; margin:0 }
+  body.student-app .student-sidebar-bottom { width:auto; margin:0; padding:0; border:0; display:flex!important }
+  body.student-app #page-dashboard .dash-main { width:100%; padding:12px; box-sizing:border-box }
+  body.student-app #page-dashboard > .section-head { margin-left:12px }
+  body.student-app .profile-fields,body.student-app .profile-aside { grid-template-columns:1fr }
+  body.student-app .profile-layout { grid-template-columns:1fr }
+  body.student-app .profile-content { grid-row:1 }
+  body.student-app .profile-tabs { padding:8px; gap:2px; justify-content:flex-start }
+  body.student-app .profile-header { padding-left:100px }
+  body.student-app .profile-avatar { width:68px; height:68px; left:14px; top:-5px; font-size:26px }
+  body.student-app .profile-content { padding:14px }
+  body.student-app .workspace-card-grid,body.student-app .workspace-summary { grid-template-columns:1fr }
+  body.student-app .workspace-summary > div { border-right:0; border-bottom:1px solid var(--ws-border) }
+  body.student-app .workspace-tools { flex-wrap:wrap }
+}
+body.training-app #page-dashboard .side { height:calc(100vh - 44px); max-height:calc(100vh - 44px); overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; gap:5px }
+body.training-app #page-dashboard .side > * { flex-shrink:0 }
+body.training-app .training-panel { margin:0 0 18px; padding:clamp(16px,2vw,26px) }
+body.training-app .training-panel > h3 { margin:0 0 16px; font-size:18px }
+body.training-app .training-form { display:grid; gap:12px; max-width:720px }
+body.training-app .training-form .field { margin:0 }
+body.training-app .training-form > .btn { justify-self:start }
+body.training-app .training-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:14px 0; border-bottom:1px solid var(--ws-border) }
+body.training-app details.training-row { display:block }
+body.training-app .training-row summary { cursor:pointer; color:var(--ws-text) }
+body.training-app .training-row small { display:block; margin-top:4px }
+body.training-app .training-row pre, body.training-app [data-student-detail] pre { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ws-text) }
+body.training-app .training-picker { max-width:520px; margin:0 0 18px }
+body.training-app .training-message { color:var(--ws-blue); margin:0 }
+body.training-app [data-student-detail] { margin-top:16px }
+body.training-app .training-panel a { color:var(--ws-blue) }
+@media(max-width:560px) {
+  body.training-app #page-dashboard .side { height:auto; max-height:none; overflow-x:auto; overflow-y:hidden }
+  body.training-app .training-row { align-items:flex-start }
+}
+body.training-app .training-details { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px 18px; margin:12px 0 }
+body.training-app .training-details dt { color:var(--ws-muted); font-size:12px }
+body.training-app .training-details dd { margin:3px 0 0; overflow-wrap:anywhere; color:var(--ws-text) }
+body.training-app .training-record { padding:10px 0; border-bottom:1px solid var(--ws-border) }
+body.training-app .training-question { border:1px solid var(--ws-border); border-radius:8px; padding:14px; display:grid; gap:10px; min-width:0 }
+body.training-app .workspace-card-grid { grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)) }
+body.student-app .student-lesson-content { padding:8px 0 14px; color:var(--ws-text); overflow-wrap:anywhere }
+body.student-app .student-lesson-content summary { cursor:pointer; color:var(--ws-blue) }
+body.student-app .student-lesson-content p { white-space:pre-wrap }
+body.student-app .student-lesson-content a { color:var(--ws-blue) }

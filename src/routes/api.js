@@ -1,0 +1,20 @@
+import { Router } from 'express';
+import authRouter from './auth.js';
+import publicRouter from './public.js';
+import paymentRouter from './payments.js';
+import adminRouter from './admin.js';
+import portalRouter from './portals.js';
+import filesRouter from './files.js';
+import trainingRouter from './training-workspace.js';
+import learnerAccessRouter from './learner-access.js';
+
+const router=Router();
+router.use('/auth',authRouter);
+router.use('/public',publicRouter);
+router.use('/payments',paymentRouter);
+router.use('/admin',adminRouter);
+router.use('/files',filesRouter);
+router.use('/training',trainingRouter);
+router.use('/learner-access',learnerAccessRouter);
+router.use('/',portalRouter);
+export default router;

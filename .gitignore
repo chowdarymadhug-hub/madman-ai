@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+node_modules/
+storage/database/*.sqlite*
+storage/database/*.db*
+storage/backups/*
+storage/private/uploads/*
+!storage/private/uploads/.gitkeep
+!storage/backups/.gitkeep
+coverage/
+playwright-report/
+test-results/
+npm-debug.log*

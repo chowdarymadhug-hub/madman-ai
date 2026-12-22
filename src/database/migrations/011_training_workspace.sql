@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS workspace_preferences (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  theme TEXT NOT NULL DEFAULT 'Dark' CHECK(theme IN ('Light','Dark'))
+);
