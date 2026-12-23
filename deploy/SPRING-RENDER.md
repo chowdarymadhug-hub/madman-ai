@@ -35,3 +35,7 @@ Open `/api/v1/health` on the Render service. After it reports `database: connect
 In [Firebase Authentication settings](https://console.firebase.google.com/project/madman-ai-technologies/authentication/settings), add the Render hostname under **Authorized domains**. Enter the hostname without `https://` or a path. Test `/student-access`, `/trainer-access`, and `/admin-access` using existing verified accounts in the deployment database.
 
 See [Render Docker deployments](https://render.com/docs/docker), [persistent disks](https://render.com/docs/disks), and [SSH access](https://render.com/docs/ssh).
+
+For Ask TAI, set the server environment variable `OPENAI_API_KEY` before starting Spring Boot. You can optionally set `OPENAI_MODEL` to use a different Responses API model. Keep both settings on the server. Student AI conversations are stored in the application's SQLite database.
+
+Owner-created backups are written to `BACKUP_DIR`, which defaults to `/data/backups` in the Spring Boot container. They share the Render persistent disk with the live database.

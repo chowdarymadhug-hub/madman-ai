@@ -21,7 +21,7 @@ import java.util.Set;
 @RestController
 class Website {
     private static final Set<String> ADMIN_SECTIONS = Set.of(
-            "overview", "users", "admissions", "students", "courses", "batches", "assessments",
+            "overview", "profile", "users", "admissions", "students", "courses", "batches", "assessments",
             "support-tickets", "learner-chat", "professional-support", "billing", "placements",
             "branches", "reports", "audit-logs", "backups");
     private static final String CSP = """

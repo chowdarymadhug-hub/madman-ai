@@ -4,6 +4,12 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
   const accessEnabled=user.role==='admin'&&(user.isOwnerAdmin||['students.read','billing.read'].every(p=>user.permissions.includes(p)));
   const adminInbox=user.role==='admin'&&(user.isOwnerAdmin||user.permissions.includes('support.manage'));
   const nav=['Overview',...(accessEnabled?['Learner access']:[]),...(adminInbox?['Learner inbox']:[]),'Batches','Students','Schedule','Assignments','Attendance','Materials','Assessments','Discussions','Profile'];
+  const workspaceGroups=[
+    ['Workspace',['Overview','Batches','Schedule']],
+    ['Learners',['Students','Learner access','Learner inbox','Attendance']],
+    ['Teaching',['Assignments','Materials','Assessments','Discussions']],
+    ['Account',['Profile']]
+  ];
   const icons={
     Overview:'<path d="m3 10 9-7 9 7v11H3zM9 21v-8h6v8"/>',
     'Learner access':'<rect x="3" y="5" width="18" height="15" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M5 17c1-4 7-4 8 0m2-7h4m-4 4h4"/>',
@@ -16,7 +22,7 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
     Assessments:'<path d="M5 3h14v18H5zM8 8h8m-8 5h8m-8 4h5"/>',
     Profile:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="9" r="3"/><path d="M6 19c1-5 11-5 12 0"/>',
     Discussions:'<path d="M3 4h18v13H9l-5 4v-4H3zM7 9h10m-10 4h7"/>',
-    'Learner inbox':'<path d="M3 4h18v13H9l-5 4v-4H3zM7 9h10m-10 4h7"/>',
+    'Learner inbox':'<path d="M3 13l3-8h12l3 8v6H3zm0 0h5l2 3h4l2-3h5"/>',
     Administration:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/>'
   };
   const icon=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[n]||''}</svg>`;
@@ -44,17 +50,36 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
     const entries=Object.entries(data||{}).filter(([,v])=>v!==null&&v!==''&&v!==undefined);
     return entries.length?`<dl class="training-details">${entries.map(([k,v])=>`<div><dt>${esc(k.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()))}</dt><dd>${esc(typeof v==='object'?JSON.stringify(v):v)}</dd></div>`).join('')}</dl>`:empty('No details provided.');
   };
+  let sidebarMounted=false;
   function shell(){
     document.body.classList.add('student-app','training-app');
     document.querySelector('#page-dashboard').dataset.portalTheme=theme.toLowerCase();
     document.querySelector('#dashTitle').textContent=section==='Overview'?'Training overview':section;
     document.querySelector('#dashSubtitle').textContent='Training workspace';
     document.querySelector('#page-dashboard').classList.add('has-slide-menu');
-    side.innerHTML=`<div class="student-sidebar-brand"><span class="student-brand-mark">M</span><span>MADMAN AI<small>TRAINING SPACE</small></span></div>
-      ${nav.map(n=>`<button type="button" class="student-nav-btn ${section===n?'active':''}" data-training-nav="${esc(n)}" title="${esc(n)}" aria-label="${esc(n)}" aria-current="${section===n?'page':'false'}"><span class="student-nav-icon">${icon(n)}</span><span>${esc(n)}</span></button>`).join('')}
-      ${user.role==='admin'?`<button class="student-nav-btn" data-training-admin title="Institute administration" aria-label="Institute administration"><span class="student-nav-icon">${icon('Administration')}</span><span>Administration</span></button>`:''}
+    if(!sidebarMounted){
+      side.innerHTML=`<div class="student-sidebar-brand"><span class="student-brand-mark">M</span><span>MADMAN AI<small>TRAINING SPACE</small></span></div>
+      ${user.role==='admin'?`<button type="button" class="workspace-return" data-training-admin><span aria-hidden="true">&larr;</span><span>Back to Administration</span></button>`:''}
+      ${workspaceGroups.map(([label,entries])=>{
+        const available=entries.filter(name=>nav.includes(name));
+        if(!available.length)return '';
+        return `<div class="workspace-group" role="group" aria-label="${label}">
+          <p class="workspace-group-label" aria-hidden="true">${label}</p>
+          ${available.map(name=>`<button type="button" class="student-nav-btn" data-training-nav="${esc(name)}"><span class="student-nav-icon">${icon(name)}</span><span>${esc(name)}</span></button>`).join('')}
+        </div>`;
+      }).join('')}
+      ${user.role==='trainer'?'<a class="student-nav-btn" href="/assets/course-video.html#trainer"><span class="student-nav-icon" aria-hidden="true">&#9654;</span><span>Course videos preview</span></a>':''}
       <div class="student-sidebar-bottom"><button class="student-theme-switch" data-training-theme aria-label="Toggle light or dark theme" title="Toggle theme"></button>
       <div class="student-user-chip"><span>${esc((user.fullName||'T')[0].toUpperCase())}</span><button class="student-signout" data-training-logout aria-label="Sign out" title="Sign out">↪</button></div></div>`;
+      sidebarMounted=true;
+    }
+    for(const item of side.querySelectorAll('[data-training-nav]')){
+      const selected=item.dataset.trainingNav===section;
+      item.classList.toggle('active',selected);
+      if(selected)item.setAttribute('aria-current','page');
+      else item.removeAttribute('aria-current');
+    }
+
   }
   function batchPicker(){
     return batches.length?`<div class="training-picker">${select('batchId','Batch',batches.map(b=>({id:b.id,name:b.name+' · '+b.course})))}</div>`:empty('No accessible batches yet.');
@@ -186,9 +211,15 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
     if(!document.body.classList.contains('training-app'))return;
     const el=event.target.closest('button');if(!el)return;
     try{
-      if(el.hasAttribute('data-training-nav'))return render(el.dataset.trainingNav);
+      if(el.hasAttribute('data-training-nav')){
+        return render(el.dataset.trainingNav);
+      }
       if(el.hasAttribute('data-training-batch')){batchId=el.dataset.trainingBatch;return render('Students')}
-      if(el.hasAttribute('data-training-admin'))return openAdmin();
+      if(el.hasAttribute('data-training-admin')){
+        event.preventDefault();
+        event.stopPropagation();
+        return openAdmin();
+      }
       if(el.hasAttribute('data-training-logout'))return window.logout();
       if(el.hasAttribute('data-training-add-question')){el.parentElement.querySelector('[data-training-questions]').insertAdjacentHTML('beforeend',question());return}
       if(el.hasAttribute('data-training-remove-question')){const group=el.closest('[data-training-questions]');if(group.children.length>1)el.closest('fieldset').remove();return}

@@ -41,10 +41,10 @@ class FirebaseLoginTest {
     @BeforeEach
     void setup() {
         db.execute("CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT,expired INTEGER)");
-        db.execute("CREATE TABLE IF NOT EXISTS users(id TEXT,email TEXT,full_name TEXT,phone TEXT,branch_id TEXT,is_owner_admin INTEGER,status TEXT,email_verified_at TEXT,last_login_at TEXT)");
+        db.execute("CREATE TABLE IF NOT EXISTS users(id TEXT,email TEXT,full_name TEXT,phone TEXT,branch_id TEXT,is_owner_admin INTEGER NOT NULL DEFAULT 0,status TEXT,email_verified_at TEXT,last_login_at TEXT)");
         db.execute("CREATE TABLE IF NOT EXISTS roles(id INTEGER,code TEXT,label TEXT)");
         db.execute("CREATE TABLE IF NOT EXISTS user_roles(user_id TEXT,role_id INTEGER)");
-        db.execute("CREATE TABLE IF NOT EXISTS trainers(user_id TEXT,active INTEGER)");
+        db.execute("CREATE TABLE IF NOT EXISTS trainers(id TEXT,user_id TEXT,active INTEGER)");
         db.execute("CREATE TABLE IF NOT EXISTS permissions(id INTEGER,code TEXT)");
         db.execute("CREATE TABLE IF NOT EXISTS role_permissions(role_id INTEGER,permission_id INTEGER)");
         db.execute("CREATE TABLE IF NOT EXISTS user_permissions(user_id TEXT,permission_id INTEGER,branch_id TEXT,effect TEXT)");
@@ -82,7 +82,7 @@ class FirebaseLoginTest {
     @Test
     void rejectsAnUnapprovedTrainer() throws Exception {
         db.update("UPDATE user_roles SET role_id=2");
-        db.update("INSERT INTO trainers VALUES('student-id',0)");
+        db.update("INSERT INTO trainers VALUES('trainer-id','student-id',0)");
         mvc.perform(request("trainer")).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("PORTAL_REQUIRED"));
     }
@@ -94,12 +94,76 @@ class FirebaseLoginTest {
                 .andExpect(jsonPath("$.error.code").value("ADMIN_IDENTITY_REQUIRED"));
     }
 
+    @Test
+    void registersVerifiedStudentsWithoutLocalPasswordsAndRejectsAdminSelfSignup() throws Exception {
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS test_users_email ON users(email)");
+        db.execute("CREATE TABLE IF NOT EXISTS notification_preferences(user_id TEXT,email_enabled INTEGER,whatsapp_enabled INTEGER)");
+        db.execute("CREATE TABLE IF NOT EXISTS students(id TEXT,user_id TEXT,branch_id TEXT)");
+        when(tokens.verify("registration-token")).thenReturn(Optional.of(
+                new FirebaseTokens.Identity("new-uid", "new-student@example.com")));
+        mvc.perform(registration("admin")).andExpect(status().isBadRequest());
+        mvc.perform(registration("student")).andExpect(status().isCreated());
+        mvc.perform(registration("student")).andExpect(status().isConflict());
+        assertThat(db.queryForObject("""
+                SELECT count(*) FROM students s JOIN users u ON s.user_id=u.id
+                WHERE u.email='new-student@example.com' AND s.branch_id IS NULL
+                """, Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void demoStudentAndTrainerSignUpThenSignInWithVerifiedFirebaseIdentities() throws Exception {
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS test_users_email ON users(email)");
+        db.execute("CREATE TABLE IF NOT EXISTS notification_preferences(user_id TEXT,email_enabled INTEGER,whatsapp_enabled INTEGER)");
+        db.execute("CREATE TABLE IF NOT EXISTS students(id TEXT,user_id TEXT,branch_id TEXT)");
+        db.execute("CREATE TABLE IF NOT EXISTS branches(id TEXT,status TEXT)");
+        db.update("INSERT INTO branches VALUES('demo-branch','Active')");
+        when(tokens.verify("demo-student-token")).thenReturn(Optional.of(
+                new FirebaseTokens.Identity("demo-student-uid", "student@demo.test")));
+        when(tokens.verify("demo-trainer-token")).thenReturn(Optional.of(
+                new FirebaseTokens.Identity("demo-trainer-uid", "trainer@demo.test")));
+
+        mvc.perform(registration("student","demo-student-token","")).andExpect(status().isCreated());
+        mvc.perform(registration("trainer","demo-trainer-token","demo-branch")).andExpect(status().isCreated());
+        mvc.perform(request("student","demo-trainer-token")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("PORTAL_REQUIRED"));
+        mvc.perform(request("trainer","demo-student-token")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("PORTAL_MISMATCH"));
+        mvc.perform(request("student","demo-student-token")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.email").value("student@demo.test"));
+
+        db.update("INSERT INTO sessions VALUES('original','{\"csrfToken\":\"test-csrf\"}',?)", System.currentTimeMillis()+60000);
+        mvc.perform(request("trainer","demo-trainer-token")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("PORTAL_REQUIRED"));
+        db.update("UPDATE trainers SET active=1 WHERE user_id=(SELECT id FROM users WHERE email='trainer@demo.test')");
+        mvc.perform(request("trainer","demo-trainer-token")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.email").value("trainer@demo.test"))
+                .andExpect(jsonPath("$.user.role").value("trainer"));
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder registration(String role) throws Exception {
+        return registration(role,"registration-token","");
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder registration(String role,String token,String branch) throws Exception {
+        return post("/api/v1/auth/register")
+                .cookie(new Cookie("madman.sid", "s:original." + signature("original")))
+                .header("X-CSRF-Token", "test-csrf")
+                .contentType("application/json")
+                .content("""
+                        {"idToken":"%s","role":"%s","branchId":"%s","fullName":"Demo User","phone":"9876543210","consent":true}
+                        """.formatted(token,role,branch));
+    }
+
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request(String role) throws Exception {
+        return request(role,"test-token");
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request(String role,String token) throws Exception {
         return post(PATH)
                 .cookie(new Cookie("madman.sid", "s:original." + signature("original")))
                 .header("X-CSRF-Token", "test-csrf")
                 .contentType("application/json")
-                .content("{\"idToken\":\"test-token\",\"expectedPortal\":\"" + role + "\"}");
+                .content("{\"idToken\":\"" + token + "\",\"expectedPortal\":\"" + role + "\"}");
     }
 
     private static String signature(String id) throws Exception {

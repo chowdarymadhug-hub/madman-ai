@@ -7,7 +7,8 @@ RUN mvn --batch-mode package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 ENV HOST=0.0.0.0 \
-    DATABASE_PATH=/data/madman.sqlite
+    DATABASE_PATH=/data/madman.sqlite \
+    BACKUP_DIR=/data/backups
 COPY --from=build /build/target/madman-backend-1.0.0-SNAPSHOT.jar /app/app.jar
 COPY index.html /app/index.html
 COPY assets/ /app/assets/

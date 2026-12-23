@@ -31,3 +31,22 @@ export async function login(method, email, password) {
     return {idToken:await result.user.getIdToken()};
   } finally { await signOut(auth); }
 }
+
+export async function register(email, password) {
+  try {
+    let result;
+    try {
+      result = await createUserWithEmailAndPassword(auth,email,password);
+    } catch (error) {
+      if (error.code !== 'auth/email-already-in-use') throw error;
+      result = await signInWithEmailAndPassword(auth,email,password);
+    }
+    if (!result.user.emailVerified) {
+      await sendEmailVerification(result.user);
+      return {message:'Open the verification link from Firebase, then submit this form again to finish creating your portal account.'};
+    }
+    return {idToken:await result.user.getIdToken(true)};
+  } finally {
+    await signOut(auth);
+  }
+}

@@ -22,6 +22,23 @@ window.MadmanStudentUI = (() => {
     'Schedule':'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
     'Ask AI':'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',
     'Profile':'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="9" r="3"/><path d="M6 19c1-5 11-5 12 0"/>',
+    'Admissions':'<path d="M4 3h12l4 4v14H4zM15 3v5h5m-12 5 2 2 5-5"/>',
+    'Students':'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v1"/>',
+    'Courses':'<path d="M3 8l9-5 9 5-9 5zm4 3v6c3 3 7 3 10 0v-6"/>',
+    'Batches':'<path d="M3 7h18v13H3zM6 3h12v4M7 12h10"/>',
+    'Tests & Questions':'<path d="M5 4h14v16H5zM9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3h.01"/>',
+    'Support Tickets':'<path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM15 9v6"/>',
+    'Professional Support':'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12h18m-9 0v3"/>',
+    'Billing':'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6m-6 4h6"/>',
+    'Placements':'<path d="M3 20h18M5 16l5-5 4 3 6-8m-5 0h5v5"/>',
+    'Branches':'<path d="M19 9c0 6-7 11-7 11S5 15 5 9a7 7 0 1 1 14 0z"/><circle cx="12" cy="9" r="2"/>',
+    'Users':'<circle cx="8" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 10 0v2m4-11v8m-4-4h8"/>',
+    'Reports':'<path d="M4 20h16M7 16v-5m5 5V6m5 10V9"/>',
+    'Audit Logs':'<path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/>',
+    'Backups':'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
+    'Training workspace':'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m-2-13 5 3-5 3z"/>',
+    'Company Questions':'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M8 10h4"/>',
+    'Applications':'<path d="m3 10 18-7-7 18-3-8zm8 3L21 3"/>',
     'Notifications':'<path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 20h4"/>'
   };
   function icon(name) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]||paths.Overview}</svg>`; }

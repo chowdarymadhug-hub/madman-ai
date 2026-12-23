@@ -18,7 +18,8 @@
     "backup": "node scripts/backup.js",
     "preflight": "node scripts/preflight.js",
     "test": "node --test",
-    "check": "node scripts/check.js"
+    "check": "node scripts/check.js",
+    "build:frontend": "esbuild frontend/experience.jsx --bundle --minify --outfile=assets/js/experience.bundle.js && tailwindcss -i frontend/experience.tailwind.css -o assets/css/experience-tailwind.css --minify"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1190.0",
@@ -41,6 +42,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "supertest": "^7.3.2"
+    "@tailwindcss/cli": "^4.3.5",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "supertest": "^7.3.2",
+    "tailwindcss": "^4.3.5"
   }
 }

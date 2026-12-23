@@ -29,6 +29,8 @@ import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.RequestBody;
 
 @RestController
 class FirebaseLogin {
@@ -41,11 +43,18 @@ class FirebaseLogin {
     private final String sessionSecret;
     private final String publicOrigin;
     private final Duration sessionTtl;
+    private final boolean localTrainerDemo;
+    private final String localAuthority;
+    private static final String DEMO_TRAINER = "trainer@demo.test";
+    private final org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder demoPasswords =
+            new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder();
 
     FirebaseLogin(JdbcTemplate database, TransactionTemplate transaction, ObjectMapper json,
                   FirebaseTokens tokens, @Value("${SESSION_SECRET}") String sessionSecret,
                   @Value("${madman.public-origin}") URI origin,
-                  @Value("${SESSION_TTL_HOURS:12}") int ttlHours) {
+                  @Value("${SESSION_TTL_HOURS:12}") int ttlHours,
+                  @Value("${LOCAL_TRAINER_DEMO:false}") boolean enableDemo,
+                  @Value("${server.address}") String listenAddress) {
         this.database = database;
         this.transaction = transaction;
         this.json = json;
@@ -53,6 +62,10 @@ class FirebaseLogin {
         this.sessionSecret = sessionSecret;
         this.publicOrigin = origin.getScheme() + "://" + origin.getAuthority();
         this.sessionTtl = Duration.ofHours(ttlHours);
+        this.localAuthority = origin.getAuthority();
+        this.localTrainerDemo = enableDemo && "127.0.0.1".equals(listenAddress)
+                && Set.of("localhost","127.0.0.1").contains(origin.getHost())
+                && "http".equals(origin.getScheme());
         if (sessionSecret.length() < 32 || ttlHours < 1 || ttlHours > 168) {
             throw new IllegalArgumentException("Configure the shared Express session secret and expiry");
         }
@@ -93,20 +106,121 @@ class FirebaseLogin {
             if (!expected.isEmpty() && !expected.equals(user.get("role"))) {
                 return error(403, "PORTAL_MISMATCH", "This account does not have access to the selected portal.");
             }
-            if (database.update("DELETE FROM sessions WHERE sid=? AND expired>?", previous, System.currentTimeMillis()) != 1) {
-                return error(403, "CSRF_INVALID", "Refresh the page and try again.");
-            }
-
-            var session = createSession((String) user.get("id"));
-            database.update("UPDATE users SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?", user.get("id"));
-            database.update("""
-                    INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata_json)
-                    VALUES(?,'login','user',?,'{"provider":"firebase"}')
-                    """, user.get("id"), user.get("id"));
-            return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, session.cookie())
-                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                    .body(Map.of("intent", "login", "user", user, "csrfToken", session.csrf()));
+            return completeLogin(previous,user,"firebase");
         });
+    }
+
+    @PostMapping("/api/v1/auth/login/local-trainer-demo")
+    ResponseEntity<?> trainerDemo(HttpServletRequest request) throws IOException {
+        if(!localTrainerDemo || !localAuthority.equalsIgnoreCase(request.getHeader("Host"))
+                || !"127.0.0.1".equals(request.getRemoteAddr()))
+            return error(404,"DEMO_UNAVAILABLE","Local Trainer demo is unavailable.");
+        String previous = signedSessionId(request);
+        if(!publicOrigin.equals(request.getHeader("Origin")) || previous==null || !validCsrf(previous,request.getHeader("X-CSRF-Token")))
+            return error(403,"CSRF_INVALID","Refresh the page and try again.");
+        byte[] body=request.getInputStream().readNBytes(2049);
+        if(body.length>2048)return error(413,"PAYLOAD_TOO_LARGE","Sign-in request is too large.");
+        JsonNode input;
+        try {
+            input=json.readTree(body);
+        } catch(IOException invalid) {
+            return error(400,"VALIDATION","Invalid sign-in request.");
+        }
+        if(input==null || !input.isObject() || !DEMO_TRAINER.equalsIgnoreCase(input.path("email").asText("")))
+            return error(401,"INVALID_CREDENTIALS","Demo email or password was not recognized.");
+        String password=input.path("password").asText("");
+        var hashes=database.queryForList("SELECT password_hash FROM users WHERE email=? COLLATE NOCASE",String.class,DEMO_TRAINER);
+        var hash=hashes.size()==1?hashes.getFirst():null;
+        if(password.isEmpty()||password.getBytes(StandardCharsets.UTF_8).length>72||hash==null||!demoPasswords.matches(password,hash))
+            return error(401,"INVALID_CREDENTIALS","Demo email or password was not recognized.");
+        return transaction.execute(status->{
+            var user=portalUser(DEMO_TRAINER,true);
+            if(user==null||!"trainer".equals(user.get("role")))
+                return error(403,"PORTAL_REQUIRED","The demo Trainer account is unavailable.");
+            return completeLogin(previous,user,"local_trainer_demo");
+        });
+    }
+
+    private ResponseEntity<?> completeLogin(String previous,Map<String,Object> user,String provider){
+        if(database.update("DELETE FROM sessions WHERE sid=? AND expired>?",previous,System.currentTimeMillis())!=1)
+            return error(403,"CSRF_INVALID","Refresh the page and try again.");
+        var session=createSession((String)user.get("id"));
+        database.update("UPDATE users SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?",user.get("id"));
+        database.update("""
+                INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata_json)
+                VALUES(?,'login','user',?,json_object('provider',?))
+                """,user.get("id"),user.get("id"),provider);
+        return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE,session.cookie())
+                .header(HttpHeaders.CACHE_CONTROL,"no-store")
+                .body(Map.of("intent","login","user",user,"csrfToken",session.csrf()));
+    }
+
+    @PostMapping("/api/v1/auth/register")
+    ResponseEntity<?> register(HttpServletRequest request, @RequestBody JsonNode input) {
+        String origin = request.getHeader("Origin");
+        if (origin != null && !origin.equals(publicOrigin))
+            return error(403, "CSRF_ORIGIN", "Request origin rejected.");
+        var sessionId = signedSessionId(request);
+        if (sessionId == null || !validCsrf(sessionId, request.getHeader("X-CSRF-Token")))
+            return error(403, "CSRF_INVALID", "Refresh the page and try again.");
+        if (!input.isObject() || !input.path("consent").isBoolean() || !input.path("consent").asBoolean())
+            return error(400, "CONSENT_REQUIRED", "Accept the privacy notice before creating an account.");
+
+        var identity = tokens.verify(input.path("idToken").textValue()).orElse(null);
+        if (identity == null)
+            return error(401, "FIREBASE_INVALID", "Verify your Firebase email before creating an account.");
+        String role = input.path("role").asText("");
+        String name = field(input, "fullName");
+        String phone = field(input, "phone");
+        String branch = field(input, "branchId");
+        if (!Set.of("student", "trainer", "professional").contains(role)
+                || name.length() < 2 || name.length() > 120 || !phone.matches("[+0-9 ()-]{7,32}")
+                || branch.length() > 80 || !field(input, "courseId").isEmpty())
+            return error(400, "VALIDATION", "Check your account details and phone number.");
+
+        return transaction.execute(status -> {
+            if ((!branch.isEmpty() || !role.equals("student")) && database.queryForObject(
+                    "SELECT count(*) FROM branches WHERE id=? AND status='Active'", Integer.class, branch) != 1)
+                return error(400, "BRANCH_INVALID", "Choose an active training centre.");
+            String id = UUID.randomUUID().toString();
+            String branchId = branch.isEmpty() ? null : branch;
+            int inserted = database.update("""
+                    INSERT INTO users(id,email,full_name,phone,status,email_verified_at,branch_id)
+                    SELECT ?,?,?,?,'Active',strftime('%Y-%m-%dT%H:%M:%fZ','now'),?
+                    WHERE NOT EXISTS(SELECT 1 FROM users WHERE email=? COLLATE NOCASE)
+                    ON CONFLICT(email) DO NOTHING
+                    """, id, identity.email(), name, phone, branchId, identity.email());
+            if (inserted != 1)
+                return error(409, "EMAIL_EXISTS", "An account already uses this email. Sign in instead.");
+            if (database.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code=?", id, role) != 1)
+                throw new IllegalStateException("The selected portal role has not been initialized.");
+            database.update("INSERT INTO notification_preferences(user_id,email_enabled,whatsapp_enabled) VALUES(?,1,0)", id);
+            switch (role) {
+                case "student" -> database.update("INSERT INTO students(id,user_id,branch_id) VALUES(?,?,?)",
+                        UUID.randomUUID().toString(), id, branchId);
+                case "trainer" -> database.update("INSERT INTO trainers(id,user_id,active) VALUES(?,?,0)",
+                        UUID.randomUUID().toString(), id);
+                case "professional" -> database.update("""
+                        INSERT INTO professional_profiles(user_id,branch_id,job_title,employer,primary_technology,support_goal)
+                        VALUES(?,?,?,?,?,?)
+                        """, id, branchId, limited(input,"jobTitle",120), limited(input,"employer",160),
+                        limited(input,"primaryTechnology",120), limited(input,"supportGoal",2000));
+            }
+            database.update("INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata_json) VALUES(?,'register','user',?,'{}')", id, id);
+            String message = role.equals("trainer") ? "Account created. The institute must approve trainer access before you can sign in."
+                    : "Account created. You can now sign in.";
+            return ResponseEntity.status(201).header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .body(Map.of("ok", true, "message", message));
+        });
+    }
+
+    private static String field(JsonNode input, String name) {
+        return input.path(name).asText("").trim();
+    }
+
+    private static String limited(JsonNode input, String name, int limit) {
+        String value = field(input, name);
+        return value.substring(0, Math.min(value.length(), limit));
     }
 
     @GetMapping({"/api/v1/auth/csrf", "/api/v1/auth/me"})
@@ -114,7 +228,11 @@ class FirebaseLogin {
         var id = signedSessionId(request);
         var state = sessionState(id);
         var result = new LinkedHashMap<String, Object>();
-        if (request.getRequestURI().endsWith("/me")) result.put("user", activeUser(state));
+        if (request.getRequestURI().endsWith("/me")) {
+            result.put("user", activeUser(state));
+            result.put("registrationProvider", "firebase");
+            result.put("localTrainerDemo", localTrainerDemo);
+        }
         var response = ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store");
         if (state == null) {
             var session = createSession(null);
@@ -139,6 +257,15 @@ class FirebaseLogin {
                 .sameSite("Lax").path("/").maxAge(Duration.ZERO).build();
         return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, expired.toString())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store").body(Map.of("ok", true));
+    }
+
+    void requireCsrf(HttpServletRequest request) {
+        var origin = request.getHeader("Origin");
+        var id = signedSessionId(request);
+        if ((origin != null && !origin.equals(publicOrigin))
+                || id == null || !validCsrf(id, request.getHeader("X-CSRF-Token")))
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Refresh the page and try again.");
     }
 
     Map<String, Object> currentUser(HttpServletRequest request) {
