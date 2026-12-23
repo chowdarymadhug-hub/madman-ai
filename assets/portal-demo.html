@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Madman AI Demo Portal</title>
+  <link rel="stylesheet" href="/assets/css/portal-demo.css">
+  <script src="/assets/js/portal-demo.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><a id="back" href="/student-access">Back to sign in</a><button id="signout" hidden>Sign out</button></header>
+    <h1 id="title">Demo portal</h1>
+    <p>Explore a sample workspace. Changes to live accounts and records are unavailable in this demo.</p>
+    <form id="demoLogin">
+      <label>Email<input type="email" name="email" autocomplete="username" required></label>
+      <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in to demo</button>
+    </form>
+    <p id="message" role="status"></p>
+    <div id="sections"></div>
+  </main>
+</body>
+</html>

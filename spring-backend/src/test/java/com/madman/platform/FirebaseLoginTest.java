@@ -19,6 +19,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -138,6 +140,26 @@ class FirebaseLoginTest {
         mvc.perform(request("trainer","demo-trainer-token")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.email").value("trainer@demo.test"))
                 .andExpect(jsonPath("$.user.role").value("trainer"));
+    }
+
+    @Test
+    void authenticatesAllDemoRolesAndKeepsLiveAdminPrivate() throws Exception {
+        for (var role : java.util.List.of("student", "trainer", "admin")) {
+            var route = "/api/v1/demo/" + role;
+            mvc.perform(get(route)).andExpect(status().isUnauthorized());
+            mvc.perform(post(route + "/login").contentType("application/json").content("{}"))
+                    .andExpect(status().isUnauthorized());
+            var result = mvc.perform(post(route + "/login").contentType("application/json")
+                    .content("""
+                            {"email":"%s@demo.test","password":"MadmanDemo!2026"}
+                            """.formatted(role)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.sections.length()").value(3)).andReturn();
+            var demoSession = (org.springframework.mock.web.MockHttpSession) result.getRequest().getSession(false);
+            mvc.perform(get(route).session(demoSession)).andExpect(status().isOk());
+            mvc.perform(get("/admin/overview").session(demoSession)).andExpect(status().isFound());
+            mvc.perform(delete(route + "/logout").session(demoSession)).andExpect(status().isNoContent());
+            assertThat(demoSession.isInvalid()).isTrue();
+        }
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder registration(String role) throws Exception {
