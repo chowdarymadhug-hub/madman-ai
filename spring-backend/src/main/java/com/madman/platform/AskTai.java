@@ -47,7 +47,7 @@ class AskTai {
 
     @GetMapping
     Map<String,Object> list(HttpServletRequest request) throws IOException {
-        return Map.of("configured",!key.isBlank(),"items",db.queryForList("""
+        return Map.of("configured",DemoWorkspace.current() != null || !key.isBlank(),"items",db.queryForList("""
                 SELECT id,title,created_at AS createdAt,updated_at AS updatedAt
                 FROM ai_conversations WHERE user_id=? ORDER BY updated_at DESC LIMIT 50
                 """,user(request)));
@@ -58,7 +58,7 @@ class AskTai {
     Map<String,Object> create(HttpServletRequest request) throws IOException {
         login.requireCsrf(request);
         var user=user(request);
-        requireConfigured();
+        if (DemoWorkspace.current() == null) requireConfigured();
         var id=UUID.randomUUID().toString();
         db.update("INSERT INTO ai_conversations(id,user_id,title) VALUES(?,?,'New conversation')",id,user);
         return Map.of("id",id);
@@ -67,7 +67,7 @@ class AskTai {
     @GetMapping("/{id}")
     Map<String,Object> conversation(HttpServletRequest request,@PathVariable String id) throws IOException {
         var conversation=owned(id,user(request));
-        return Map.of("conversation",conversation,"configured",!key.isBlank(),"messages",db.queryForList("""
+        return Map.of("conversation",conversation,"configured",DemoWorkspace.current() != null || !key.isBlank(),"messages",db.queryForList("""
                 SELECT id,role,content,created_at AS createdAt FROM ai_messages
                 WHERE conversation_id=? ORDER BY created_at,rowid LIMIT 100
                 """,id));
@@ -79,7 +79,7 @@ class AskTai {
         login.requireCsrf(request);
         var user=user(request);
         owned(id,user);
-        requireConfigured();
+        if (DemoWorkspace.current() == null) requireConfigured();
         var question=input.path("message").asText("").trim();
         if(question.isEmpty()||question.length()>6000)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Enter a question up to 6,000 characters.");
@@ -95,7 +95,9 @@ class AskTai {
                     """,id);
             Collections.reverse(history);
             history.add(Map.of("role","user","content",question));
-            var answer=answer(history);
+            var answer = DemoWorkspace.current() != null
+                    ? "Sample learning assistant: break a problem into smaller steps, then test your result with a simple example. Try filtering a SQL table with WHERE or counting Python list items with len()."
+                    : answer(history);
             transactions.executeWithoutResult(status->{
                 owned(id,user);
                 db.update("INSERT INTO ai_messages(id,conversation_id,role,content) VALUES(?,?,'user',?)",UUID.randomUUID().toString(),id,question);

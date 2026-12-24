@@ -153,10 +153,40 @@ class FirebaseLoginTest {
                     .content("""
                             {"email":"%s@demo.test","password":"MadmanDemo!2026"}
                             """.formatted(role)))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.sections.length()").value(3)).andReturn();
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.workspace").value("/" + role + "-access?demo=1")).andReturn();
             var demoSession = (org.springframework.mock.web.MockHttpSession) result.getRequest().getSession(false);
             mvc.perform(get(route).session(demoSession)).andExpect(status().isOk());
             mvc.perform(get("/admin/overview").session(demoSession)).andExpect(status().isFound());
+            var auth = mvc.perform(get("/api/v1/auth/me").session(demoSession).header("X-Madman-Demo", role))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value(role)).andReturn();
+            var token = new com.fasterxml.jackson.databind.ObjectMapper().readTree(auth.getResponse().getContentAsString())
+                    .path("csrfToken").asText();
+            switch (role) {
+                case "student" -> {
+                    mvc.perform(get("/api/v1/student/courses").session(demoSession).header("X-Madman-Demo", role))
+                            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].name").value("SQL Foundations"));
+                    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/student/theme")
+                            .session(demoSession).header("X-Madman-Demo", role).header("X-CSRF-Token", token)
+                            .contentType("application/json").content("""
+                                    {"theme":"Dark"}
+                                    """)).andExpect(status().isOk());
+                    mvc.perform(get("/api/v1/student/access").session(demoSession).header("X-Madman-Demo", role))
+                            .andExpect(status().isOk()).andExpect(jsonPath("$.theme").value("Dark"));
+                }
+                case "trainer" -> mvc.perform(get("/api/v1/training/batches").session(demoSession).header("X-Madman-Demo", role))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1));
+                case "admin" -> {
+                    mvc.perform(get("/api/v1/admin/users").session(demoSession).header("X-Madman-Demo", role))
+                            .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(3));
+                    mvc.perform(post("/api/v1/admin/backups").session(demoSession).header("X-Madman-Demo", role)
+                            .header("X-CSRF-Token", token).contentType("application/json").content("{}"))
+                            .andExpect(status().isCreated());
+                    mvc.perform(get("/api/v1/admin/backups").session(demoSession).header("X-Madman-Demo", role))
+                            .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1));
+                    mvc.perform(get("/api/v1/admin/users").session(demoSession))
+                            .andExpect(status().isUnauthorized());
+                }
+            }
             mvc.perform(delete(route + "/logout").session(demoSession)).andExpect(status().isNoContent());
             assertThat(demoSession.isInvalid()).isTrue();
         }

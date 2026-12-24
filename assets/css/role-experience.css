@@ -332,3 +332,5 @@ body.student-app[data-workspace-role="student"] #page-dashboard[data-portal-them
 body.student-app[data-workspace-role="student"] #page-dashboard[data-portal-theme] .learn-button {
   color:var(--role-on-primary);
 }
+
+body.demo-portal-active #page-dashboard > .section-head::after { content: "Demo workspace"; color: var(--role-text); background: var(--role-hover); border: 1px solid var(--role-border); border-radius: 6px; padding: 4px 9px; font-size: .75rem; white-space: nowrap; }

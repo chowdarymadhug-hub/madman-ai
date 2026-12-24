@@ -111,14 +111,19 @@ class AdminMaintenance {
     Map<String,Object> createBackup(HttpServletRequest request) throws Exception {
         session.requireCsrf(request);
         var user=owner(request);
+        var demo = DemoWorkspace.current();
+        if (demo != null && db.queryForObject("SELECT count(*) FROM backup_status", Integer.class) >= 5) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The demo supports up to five sample backups.");
+        }
         if(!backupSlot.tryAcquire())throw new ResponseStatusException(HttpStatus.CONFLICT,"A backup is already running.");
+        var destination = demo == null ? directory : demo.backupDirectory();
         String name="madman-"+UUID.randomUUID()+".sqlite";
-        Path file=directory.resolve(name);
+        Path file=destination.resolve(name);
         boolean completed=false;
         Path staged=null;
         try {
-            Files.createDirectories(directory);
-            staged=directory.resolve("."+name+".pending");
+            Files.createDirectories(destination);
+            staged=destination.resolve("."+name+".pending");
             db.update("VACUUM INTO ?",staged.toString());
             try(var connection=DriverManager.getConnection("jdbc:sqlite:"+staged.toUri()+"?mode=ro");
                 var statement=connection.createStatement();

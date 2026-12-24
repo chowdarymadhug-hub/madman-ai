@@ -225,6 +225,11 @@ class FirebaseLogin {
 
     @GetMapping({"/api/v1/auth/csrf", "/api/v1/auth/me"})
     ResponseEntity<?> session(HttpServletRequest request) {
+        var demo = DemoWorkspace.current();
+        if (demo != null)
+            return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .body(Map.of("user", currentUser(request), "csrfToken", demo.csrf,
+                            "registrationProvider", "firebase"));
         var id = signedSessionId(request);
         var state = sessionState(id);
         var result = new LinkedHashMap<String, Object>();
@@ -260,6 +265,13 @@ class FirebaseLogin {
     }
 
     void requireCsrf(HttpServletRequest request) {
+        var demo = DemoWorkspace.current();
+        if (demo != null) {
+            if (request.getHeader("X-CSRF-Token") == null || !same(demo.csrf, request.getHeader("X-CSRF-Token")))
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.FORBIDDEN, "Refresh the demo page.");
+            return;
+        }
         var origin = request.getHeader("Origin");
         var id = signedSessionId(request);
         if ((origin != null && !origin.equals(publicOrigin))
@@ -269,6 +281,8 @@ class FirebaseLogin {
     }
 
     Map<String, Object> currentUser(HttpServletRequest request) {
+        var demo = DemoWorkspace.current();
+        if (demo != null) return portalUser(demo.userId(), false);
         return activeUser(sessionState(signedSessionId(request)));
     }
 
