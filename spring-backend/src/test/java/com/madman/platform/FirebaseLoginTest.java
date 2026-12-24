@@ -46,7 +46,7 @@ class FirebaseLoginTest {
         db.execute("CREATE TABLE IF NOT EXISTS users(id TEXT,email TEXT,full_name TEXT,phone TEXT,branch_id TEXT,is_owner_admin INTEGER NOT NULL DEFAULT 0,status TEXT,email_verified_at TEXT,last_login_at TEXT)");
         db.execute("CREATE TABLE IF NOT EXISTS roles(id INTEGER,code TEXT,label TEXT)");
         db.execute("CREATE TABLE IF NOT EXISTS user_roles(user_id TEXT,role_id INTEGER)");
-        db.execute("CREATE TABLE IF NOT EXISTS trainers(id TEXT,user_id TEXT,active INTEGER)");
+        db.execute("CREATE TABLE IF NOT EXISTS trainers(id TEXT,user_id TEXT UNIQUE,active INTEGER)");
         db.execute("CREATE TABLE IF NOT EXISTS permissions(id INTEGER,code TEXT)");
         db.execute("CREATE TABLE IF NOT EXISTS role_permissions(role_id INTEGER,permission_id INTEGER)");
         db.execute("CREATE TABLE IF NOT EXISTS user_permissions(user_id TEXT,permission_id INTEGER,branch_id TEXT,effect TEXT)");
@@ -93,7 +93,7 @@ class FirebaseLoginTest {
     void rejectsAdminWithAnUnlinkedFirebaseIdentity() throws Exception {
         db.update("UPDATE user_roles SET role_id=3");
         mvc.perform(request("admin")).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("ADMIN_IDENTITY_REQUIRED"));
+                .andExpect(jsonPath("$.error.code").value("PORTAL_REQUIRED"));
     }
 
     @Test
@@ -113,7 +113,7 @@ class FirebaseLoginTest {
     }
 
     @Test
-    void demoStudentAndTrainerSignUpThenSignInWithVerifiedFirebaseIdentities() throws Exception {
+    void onlyDesignatedVerifiedTrainerCanSignInAndStudentSignupStillWorks() throws Exception {
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS test_users_email ON users(email)");
         db.execute("CREATE TABLE IF NOT EXISTS notification_preferences(user_id TEXT,email_enabled INTEGER,whatsapp_enabled INTEGER)");
         db.execute("CREATE TABLE IF NOT EXISTS students(id TEXT,user_id TEXT,branch_id TEXT)");
@@ -121,30 +121,31 @@ class FirebaseLoginTest {
         db.update("INSERT INTO branches VALUES('demo-branch','Active')");
         when(tokens.verify("demo-student-token")).thenReturn(Optional.of(
                 new FirebaseTokens.Identity("demo-student-uid", "student@demo.test")));
-        when(tokens.verify("demo-trainer-token")).thenReturn(Optional.of(
-                new FirebaseTokens.Identity("demo-trainer-uid", "trainer@demo.test")));
-
+        when(tokens.verify("other-trainer-token")).thenReturn(Optional.of(
+                new FirebaseTokens.Identity("other-trainer-uid", "trainer@demo.test")));
+        when(tokens.verify("wrong-owner-token")).thenReturn(Optional.of(
+                new FirebaseTokens.Identity("wrong-uid", FirebaseLogin.TRAINER_EMAIL)));
+        when(tokens.verify("owner-token")).thenReturn(Optional.of(
+                new FirebaseTokens.Identity("EWpojs0jvle4mc4r2OOpqvQCeoP2", FirebaseLogin.TRAINER_EMAIL)));
         mvc.perform(registration("student","demo-student-token","")).andExpect(status().isCreated());
-        mvc.perform(registration("trainer","demo-trainer-token","demo-branch")).andExpect(status().isCreated());
-        mvc.perform(request("student","demo-trainer-token")).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("PORTAL_REQUIRED"));
-        mvc.perform(request("trainer","demo-student-token")).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("PORTAL_MISMATCH"));
-        mvc.perform(request("student","demo-student-token")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.user.email").value("student@demo.test"));
-
-        db.update("INSERT INTO sessions VALUES('original','{\"csrfToken\":\"test-csrf\"}',?)", System.currentTimeMillis()+60000);
-        mvc.perform(request("trainer","demo-trainer-token")).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("PORTAL_REQUIRED"));
-        db.update("UPDATE trainers SET active=1 WHERE user_id=(SELECT id FROM users WHERE email='trainer@demo.test')");
-        mvc.perform(request("trainer","demo-trainer-token")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.user.email").value("trainer@demo.test"))
-                .andExpect(jsonPath("$.user.role").value("trainer"));
+        mvc.perform(registration("trainer","other-trainer-token","demo-branch")).andExpect(status().isBadRequest());
+        mvc.perform(request("trainer","wrong-owner-token")).andExpect(status().isForbidden());
+        db.update("INSERT INTO users VALUES('owner',?,'Owner',NULL,NULL,1,'Active','verified',NULL)",FirebaseLogin.TRAINER_EMAIL);
+        db.update("INSERT INTO user_roles VALUES('owner',3)");
+        mvc.perform(request("admin","owner-token")).andExpect(status().isForbidden());
+        mvc.perform(request("trainer","owner-token")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.email").value(FirebaseLogin.TRAINER_EMAIL))
+                .andExpect(jsonPath("$.user.role").value("trainer"))
+                .andExpect(jsonPath("$.user.isLeadTrainer").value(true));
+        assertThat(db.queryForObject("SELECT count(*) FROM user_roles WHERE user_id='owner' AND role_id=2",Integer.class)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT is_owner_admin FROM users WHERE id='owner'",Integer.class)).isZero();
     }
 
     @Test
     void authenticatesAllDemoRolesAndKeepsLiveAdminPrivate() throws Exception {
-        for (var role : java.util.List.of("student", "trainer", "admin")) {
+        mvc.perform(post("/api/v1/demo/admin/login").contentType("application/json").content("{}"))
+                .andExpect(status().isNotImplemented());
+        for (var role : java.util.List.of("student", "trainer")) {
             var route = "/api/v1/demo/" + role;
             mvc.perform(get(route)).andExpect(status().isUnauthorized());
             mvc.perform(post(route + "/login").contentType("application/json").content("{}"))
@@ -163,6 +164,7 @@ class FirebaseLoginTest {
                     .path("csrfToken").asText();
             switch (role) {
                 case "student" -> {
+                    mvc.perform(get("/api/v1/training/registered-students").session(demoSession).header("X-Madman-Demo", role)).andExpect(status().isForbidden());
                     mvc.perform(get("/api/v1/student/courses").session(demoSession).header("X-Madman-Demo", role))
                             .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].name").value("SQL Foundations"));
                     mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/student/theme")
@@ -173,18 +175,23 @@ class FirebaseLoginTest {
                     mvc.perform(get("/api/v1/student/access").session(demoSession).header("X-Madman-Demo", role))
                             .andExpect(status().isOk()).andExpect(jsonPath("$.theme").value("Dark"));
                 }
-                case "trainer" -> mvc.perform(get("/api/v1/training/batches").session(demoSession).header("X-Madman-Demo", role))
-                        .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1));
-                case "admin" -> {
-                    mvc.perform(get("/api/v1/admin/users").session(demoSession).header("X-Madman-Demo", role))
-                            .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(3));
-                    mvc.perform(post("/api/v1/admin/backups").session(demoSession).header("X-Madman-Demo", role)
-                            .header("X-CSRF-Token", token).contentType("application/json").content("{}"))
-                            .andExpect(status().isCreated());
-                    mvc.perform(get("/api/v1/admin/backups").session(demoSession).header("X-Madman-Demo", role))
+                case "trainer" -> {
+                    mvc.perform(get("/api/v1/training/batches").session(demoSession).header("X-Madman-Demo", role))
                             .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1));
-                    mvc.perform(get("/api/v1/admin/users").session(demoSession))
-                            .andExpect(status().isUnauthorized());
+                    mvc.perform(get("/api/v1/training/registered-students").session(demoSession).header("X-Madman-Demo", role))
+                            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].email").value("student@demo.test"))
+                            .andExpect(jsonPath("$.items[1].email").value("sample.learner@demo.test"))
+                            .andExpect(jsonPath("$.items[1].enrollments").value(0));
+                    mvc.perform(post("/api/v1/training/courses").session(demoSession).header("X-Madman-Demo", role)
+                            .contentType("application/json").content("""
+                                    {"name":"New course","slug":"new-course","status":"Published"}
+                                    """)).andExpect(status().isForbidden());
+                    mvc.perform(post("/api/v1/training/courses").session(demoSession).header("X-Madman-Demo", role)
+                            .header("X-CSRF-Token",token).contentType("application/json").content("""
+                                    {"name":"New course","slug":"new-course","status":"Published"}
+                                    """)).andExpect(status().isCreated());
+                    mvc.perform(get("/api/v1/admin/users").session(demoSession).header("X-Madman-Demo", role))
+                            .andExpect(status().isForbidden());
                 }
             }
             mvc.perform(delete(route + "/logout").session(demoSession)).andExpect(status().isNoContent());

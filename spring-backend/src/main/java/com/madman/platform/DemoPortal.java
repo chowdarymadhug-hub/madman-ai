@@ -10,7 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/v1/demo/{role:student|trainer|admin}")
+@RequestMapping("/api/v1/demo/{role:student|trainer}")
 class DemoPortal {
     private static final String SESSION_KEY = "sampleWorkspaceRole";
     // These credentials are intentionally public and authenticate sample workspaces only.

@@ -47,12 +47,93 @@ class TrainingWorkspace {
         return Map.of("ok",true,"theme",theme);
     }
 
+    @GetMapping("/registered-students")
+    Map<String,Object> registeredStudents(HttpServletRequest request) {
+        var user = user(request);
+        if (!Boolean.TRUE.equals(user.get("isLeadTrainer")))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Designated Trainer access required.");
+        return Map.of("items", db.queryForList("""
+                SELECT s.id,u.full_name AS name,u.email,u.phone,u.status,u.email_verified_at AS verifiedAt,
+                       u.created_at AS registeredAt,s.qualification,s.passout_year AS passoutYear,s.city,
+                       br.name AS branch,
+                       (SELECT count(*) FROM authorized_enrollments e WHERE e.student_id=s.id) AS enrollments
+                FROM students s JOIN users u ON u.id=s.user_id
+                JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id AND r.code='student'
+                LEFT JOIN branches br ON br.id=s.branch_id
+                ORDER BY u.created_at DESC,u.full_name,s.id
+                """));
+    }
+
+    @GetMapping("/registered-students/{id}")
+    Map<String,Object> registeredStudent(HttpServletRequest request, @PathVariable String id) throws IOException {
+        var user = user(request);
+        if (!Boolean.TRUE.equals(user.get("isLeadTrainer")))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Designated Trainer access required.");
+        var rows = db.queryForList("""
+                SELECT s.id,u.full_name AS name,u.email,u.phone,u.status,s.city,s.qualification,s.passout_year AS passoutYear,
+                       s.profile_json AS profile
+                FROM students s JOIN users u ON u.id=s.user_id
+                JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id AND r.code='student'
+                WHERE s.id=?
+                """, id);
+        if (rows.isEmpty()) throw missing("Registered student not found.");
+        decode(rows, "profile", "profile");
+        var items = db.queryForList(PROFILE_ITEMS,id);
+        decode(items,"data_json","data");
+        return Map.of("student",rows.getFirst(),"items",items,
+                "enrollments",db.queryForList("""
+                    SELECT c.name AS course,e.status,e.progress_percent AS progressPercent
+                    FROM authorized_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=?
+                    """,id));
+    }
+
+    @GetMapping("/courses")
+    Map<String,Object> courses(HttpServletRequest request) {
+        if (!Boolean.TRUE.equals(user(request).get("isLeadTrainer")))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Designated Trainer access required.");
+        return Map.of("items",db.queryForList("SELECT id,name,slug,status,level,short_description AS description FROM courses ORDER BY name"));
+    }
+
+    @GetMapping("/learner-inbox")
+    Map<String,Object> inbox(HttpServletRequest request) {
+        if (!Boolean.TRUE.equals(user(request).get("isLeadTrainer")))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Designated Trainer access required.");
+        var rows=db.queryForList("""
+                SELECT d.id,d.topic,d.message,u.full_name AS studentName,u.email AS studentEmail,c.name AS course
+                FROM learner_discussions d JOIN students s ON s.id=d.student_id JOIN users u ON u.id=s.user_id
+                LEFT JOIN courses c ON c.id=d.course_id WHERE d.visibility<>'Removed' ORDER BY d.created_at DESC
+                """);
+        for(var row:rows)row.put("replies",db.queryForList(REPLIES,row.get("id")));
+        return Map.of("items",rows);
+    }
+
+    @PostMapping("/learner-inbox/{id}/replies")
+    @Transactional
+    Map<String,Object> inboxReply(HttpServletRequest request,@PathVariable String id,@RequestBody JsonNode body){
+        var trainer=writeUser(request);
+        if (!Boolean.TRUE.equals(trainer.get("isLeadTrainer")))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Designated Trainer access required.");
+        var rows=db.queryForList("""
+                SELECT s.user_id FROM learner_discussions d JOIN students s ON s.id=d.student_id
+                WHERE d.id=? AND d.visibility<>'Removed'
+                """,String.class,id);
+        if(rows.isEmpty())throw missing("Discussion unavailable.");
+        db.update("UPDATE learner_discussions SET assigned_role='trainer',assigned_to=? WHERE id=?",trainer.get("id"),id);
+        db.update("INSERT INTO learner_discussion_replies(id,discussion_id,author_user_id,message) VALUES(?,?,?,?)",
+                uuid(),id,trainer.get("id"),field(body,"message",3000,true));
+        db.update("""
+                INSERT INTO notifications(id,user_id,channel,title,body,category)
+                VALUES(?,?,'in_app','New training reply','A reply is available in your discussion.','learner_chat')
+                """,uuid(),rows.getFirst());
+        return Map.of("ok",true);
+    }
+
     @GetMapping("/batch-options")
     Map<String,Object> options(HttpServletRequest request){
         var user=user(request);
         var branch=user.get("branchId");
         var branches=db.queryForList("SELECT id,name FROM branches WHERE status='Active' ORDER BY name").stream()
-                .filter(row->"trainer".equals(user.get("role"))?Objects.equals(branch,row.get("id")):can(user,"batches.manage",row.get("id"))).toList();
+                .filter(row->Boolean.TRUE.equals(user.get("isLeadTrainer"))||("trainer".equals(user.get("role"))?Objects.equals(branch,row.get("id")):can(user,"batches.manage",row.get("id")))).toList();
         var ids=branches.stream().map(row->row.get("id")).toList();
         var trainers=db.queryForList("""
                 SELECT t.id,u.full_name AS name,u.branch_id AS branchId FROM trainers t JOIN users u ON u.id=t.user_id
@@ -481,6 +562,7 @@ class TrainingWorkspace {
     }
 
     private boolean allowed(Map<String,Object> user,Map<String,Object> batch,String permission){
+        if(Boolean.TRUE.equals(user.get("isLeadTrainer")))return Set.of("Active","Published","Draft").contains(batch.get("status"));
         if("trainer".equals(user.get("role")))return Objects.equals(user.get("id"),batch.get("trainer_user_id"))
                 &&"Active".equals(batch.get("status"))&&batch.get("trainer_active") instanceof Number n&&n.intValue()==1;
         return can(user,permission,batch.get("branch_id"));

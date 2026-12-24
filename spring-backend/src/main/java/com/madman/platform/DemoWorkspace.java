@@ -125,7 +125,7 @@ class DemoWorkspaceFilter extends OncePerRequestFilter {
         }
         var session = request.getSession(false);
         var demo = session == null ? null : (DemoWorkspace) session.getAttribute(DemoWorkspace.KEY);
-        if (demo == null || !demo.role.equals(role)) {
+        if (demo == null || !demo.role.equals(role) || "admin".equals(role)) {
             reject(response, 401, "Your demo session expired. Sign in to the demo again.");
             return;
         }

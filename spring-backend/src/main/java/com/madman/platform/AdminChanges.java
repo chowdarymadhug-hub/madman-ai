@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/admin")
+@RequestMapping("/api/v1")
 class AdminChanges {
     private final FirebaseLogin session;
     private final JdbcTemplate db;
@@ -27,7 +27,7 @@ class AdminChanges {
         this.json=json;
     }
 
-    @PostMapping("/courses")
+    @PostMapping({"/admin/courses","/training/courses"})
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     Map<String,Object> createCourse(HttpServletRequest request,@RequestBody JsonNode body){
@@ -63,7 +63,7 @@ class AdminChanges {
         return Map.of("id",id);
     }
 
-    @PostMapping("/batches")
+    @PostMapping({"/admin/batches","/training/batches"})
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     Map<String,Object> createBatch(HttpServletRequest request,@RequestBody JsonNode body){
@@ -88,7 +88,9 @@ class AdminChanges {
             if(rooms.isEmpty()||rooms.getFirst()<capacity)throw bad("Select an active classroom with enough capacity.");
         }
         var trainer=field(body,"trainerId",80,false);
-        if(!trainer.isEmpty()&&db.queryForObject("""
+        boolean lead=Boolean.TRUE.equals(session.currentUser(request).get("isLeadTrainer"));
+        if(lead)trainer=db.queryForObject("SELECT id FROM trainers WHERE user_id=? AND active=1",String.class,admin);
+        if(!lead&&!trainer.isEmpty()&&db.queryForObject("""
                 SELECT count(*) FROM trainers t JOIN users u ON u.id=t.user_id
                 WHERE t.id=? AND t.active=1 AND u.status='Active' AND u.branch_id=?
                 """,Integer.class,trainer,branch)!=1)throw bad("Trainer is unavailable at that branch.");
@@ -102,7 +104,7 @@ class AdminChanges {
         return Map.of("id",id);
     }
 
-    @PostMapping("/learner-chat/{id}/replies")
+    @PostMapping("/admin/learner-chat/{id}/replies")
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     Map<String,Object> learnerReply(HttpServletRequest request,@PathVariable String id,@RequestBody JsonNode body){
@@ -119,7 +121,7 @@ class AdminChanges {
         return Map.of("ok",true);
     }
 
-    @PostMapping("/work-support/{id}/replies")
+    @PostMapping("/admin/work-support/{id}/replies")
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     Map<String,Object> professionalReply(HttpServletRequest request,@PathVariable String id,@RequestBody JsonNode body){
@@ -134,7 +136,7 @@ class AdminChanges {
         return Map.of("ok",true);
     }
 
-    @PatchMapping("/admissions/{id}/status")
+    @PatchMapping("/admin/admissions/{id}/status")
     @Transactional
     Map<String,Object> admissionStatus(HttpServletRequest request,@PathVariable String id,@RequestBody JsonNode body){
         session.requireCsrf(request);
@@ -147,7 +149,7 @@ class AdminChanges {
         return Map.of("ok",true);
     }
 
-    @PatchMapping("/branches/{id}/status")
+    @PatchMapping("/admin/branches/{id}/status")
     @Transactional
     Map<String,Object> branchStatus(HttpServletRequest request,@PathVariable String id,@RequestBody JsonNode body){
         var actor=authorize(request,"branches.manage",id);
@@ -160,6 +162,11 @@ class AdminChanges {
 
     private Object authorize(HttpServletRequest request,String permission,Object branch) {
         var admin=session.currentUser(request);
+        if(admin!=null && Boolean.TRUE.equals(admin.get("isLeadTrainer")) &&
+                Set.of("/api/v1/training/courses","/api/v1/training/batches").contains(request.getRequestURI())) {
+            session.requireCsrf(request);
+            return admin.get("id");
+        }
         if(admin==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Sign in first.");
         if(!"admin".equals(admin.get("role")))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Admin access required.");
         session.requireCsrf(request);

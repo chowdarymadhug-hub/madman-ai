@@ -35,6 +35,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 @RestController
 class FirebaseLogin {
     private static final String COOKIE = "madman.sid";
+    static final String TRAINER_EMAIL = "chowdary.madhu.g@gmail.com";
+    private static final String TRAINER_UID = "EWpojs0jvle4mc4r2OOpqvQCeoP2";
     private final JdbcTemplate database;
     private final TransactionTemplate transaction;
     private final ObjectMapper json;
@@ -44,17 +46,10 @@ class FirebaseLogin {
     private final String publicOrigin;
     private final Duration sessionTtl;
     private final boolean localTrainerDemo;
-    private final String localAuthority;
-    private static final String DEMO_TRAINER = "trainer@demo.test";
-    private final org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder demoPasswords =
-            new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder();
-
     FirebaseLogin(JdbcTemplate database, TransactionTemplate transaction, ObjectMapper json,
                   FirebaseTokens tokens, @Value("${SESSION_SECRET}") String sessionSecret,
                   @Value("${madman.public-origin}") URI origin,
-                  @Value("${SESSION_TTL_HOURS:12}") int ttlHours,
-                  @Value("${LOCAL_TRAINER_DEMO:false}") boolean enableDemo,
-                  @Value("${server.address}") String listenAddress) {
+                  @Value("${SESSION_TTL_HOURS:12}") int ttlHours) {
         this.database = database;
         this.transaction = transaction;
         this.json = json;
@@ -62,10 +57,7 @@ class FirebaseLogin {
         this.sessionSecret = sessionSecret;
         this.publicOrigin = origin.getScheme() + "://" + origin.getAuthority();
         this.sessionTtl = Duration.ofHours(ttlHours);
-        this.localAuthority = origin.getAuthority();
-        this.localTrainerDemo = enableDemo && "127.0.0.1".equals(listenAddress)
-                && Set.of("localhost","127.0.0.1").contains(origin.getHost())
-                && "http".equals(origin.getScheme());
+        this.localTrainerDemo = false;
         if (sessionSecret.length() < 32 || ttlHours < 1 || ttlHours > 168) {
             throw new IllegalArgumentException("Configure the shared Express session secret and expiry");
         }
@@ -96,49 +88,51 @@ class FirebaseLogin {
         if (identity == null) return error(401, "FIREBASE_INVALID", "Firebase verification failed. Sign in again.");
 
         return transaction.execute(status -> {
-            var user = portalUser(identity.email(), true);
-            if (user == null) return error(403, "PORTAL_REQUIRED", "Use the email associated with your verified, active portal account.");
-            if ("admin".equals(user.get("role")) && (!"EWpojs0jvle4mc4r2OOpqvQCeoP2".equals(identity.uid())
-                    || !"chowdary.madhu.g@gmail.com".equalsIgnoreCase(identity.email()))) {
-                return error(403, "ADMIN_IDENTITY_REQUIRED", "Use the authorized admin Google account.");
-            }
             String expected = input.path("expectedPortal").asText("");
-            if (!expected.isEmpty() && !expected.equals(user.get("role"))) {
-                return error(403, "PORTAL_MISMATCH", "This account does not have access to the selected portal.");
+            if (TRAINER_EMAIL.equalsIgnoreCase(identity.email())) {
+                if (!TRAINER_UID.equals(identity.uid()))
+                    return error(403, "TRAINER_IDENTITY_REQUIRED", "Use the authorized Trainer Google account.");
+                if (!expected.isEmpty() && !"trainer".equals(expected))
+                    return error(403, "PORTAL_MISMATCH", "Use the Trainer sign-in page.");
+                provisionTrainer(identity.email(), previous);
             }
+            var user = portalUser(identity.email(), true);
+            if (user == null) return error(403, "PORTAL_REQUIRED", "Use your verified student account or the designated Trainer account.");
+            if (!expected.isEmpty() && !expected.equals(user.get("role")))
+                return error(403, "PORTAL_MISMATCH", "This account does not have access to the selected portal.");
             return completeLogin(previous,user,"firebase");
         });
     }
 
-    @PostMapping("/api/v1/auth/login/local-trainer-demo")
-    ResponseEntity<?> trainerDemo(HttpServletRequest request) throws IOException {
-        if(!localTrainerDemo || !localAuthority.equalsIgnoreCase(request.getHeader("Host"))
-                || !"127.0.0.1".equals(request.getRemoteAddr()))
-            return error(404,"DEMO_UNAVAILABLE","Local Trainer demo is unavailable.");
-        String previous = signedSessionId(request);
-        if(!publicOrigin.equals(request.getHeader("Origin")) || previous==null || !validCsrf(previous,request.getHeader("X-CSRF-Token")))
-            return error(403,"CSRF_INVALID","Refresh the page and try again.");
-        byte[] body=request.getInputStream().readNBytes(2049);
-        if(body.length>2048)return error(413,"PAYLOAD_TOO_LARGE","Sign-in request is too large.");
-        JsonNode input;
-        try {
-            input=json.readTree(body);
-        } catch(IOException invalid) {
-            return error(400,"VALIDATION","Invalid sign-in request.");
+    private void provisionTrainer(String email, String previous) {
+        var existing = database.queryForList("SELECT id FROM users WHERE email=? COLLATE NOCASE", String.class, email);
+        String id = existing.isEmpty() ? UUID.randomUUID().toString() : existing.getFirst();
+        if (existing.isEmpty()) {
+            database.update("""
+                    INSERT INTO users(id,email,full_name,status,email_verified_at,branch_id)
+                    VALUES(?,?,'Trainer','Active',strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                    (SELECT id FROM branches WHERE status='Active' ORDER BY id LIMIT 1))
+                    """, id, email);
         }
-        if(input==null || !input.isObject() || !DEMO_TRAINER.equalsIgnoreCase(input.path("email").asText("")))
-            return error(401,"INVALID_CREDENTIALS","Demo email or password was not recognized.");
-        String password=input.path("password").asText("");
-        var hashes=database.queryForList("SELECT password_hash FROM users WHERE email=? COLLATE NOCASE",String.class,DEMO_TRAINER);
-        var hash=hashes.size()==1?hashes.getFirst():null;
-        if(password.isEmpty()||password.getBytes(StandardCharsets.UTF_8).length>72||hash==null||!demoPasswords.matches(password,hash))
-            return error(401,"INVALID_CREDENTIALS","Demo email or password was not recognized.");
-        return transaction.execute(status->{
-            var user=portalUser(DEMO_TRAINER,true);
-            if(user==null||!"trainer".equals(user.get("role")))
-                return error(403,"PORTAL_REQUIRED","The demo Trainer account is unavailable.");
-            return completeLogin(previous,user,"local_trainer_demo");
-        });
+        database.update("""
+                UPDATE users SET status='Active',is_owner_admin=0,
+                  email_verified_at=COALESCE(email_verified_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                  branch_id=COALESCE(branch_id,(SELECT id FROM branches WHERE status='Active' ORDER BY id LIMIT 1))
+                WHERE id=?
+                """, id);
+        database.update("DELETE FROM user_roles WHERE user_id=?", id);
+        if (database.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code='trainer'",id)!=1)
+            throw new IllegalStateException("The trainer role must be initialized.");
+        database.update("""
+                INSERT INTO trainers(id,user_id,active) VALUES(?,?,1)
+                ON CONFLICT(user_id) DO UPDATE SET active=1
+                """, UUID.randomUUID().toString(), id);
+        database.update("DELETE FROM sessions WHERE json_extract(sess,'$.userId')=? AND sid<>?", id, previous);
+    }
+
+    @PostMapping("/api/v1/auth/login/local-trainer-demo")
+    ResponseEntity<?> trainerDemo() {
+        return error(404,"DEMO_UNAVAILABLE","Use the isolated Trainer demo from the Trainer sign-in page.");
     }
 
     private ResponseEntity<?> completeLogin(String previous,Map<String,Object> user,String provider){
@@ -173,7 +167,7 @@ class FirebaseLogin {
         String name = field(input, "fullName");
         String phone = field(input, "phone");
         String branch = field(input, "branchId");
-        if (!Set.of("student", "trainer", "professional").contains(role)
+        if (TRAINER_EMAIL.equalsIgnoreCase(identity.email()) || !"student".equals(role)
                 || name.length() < 2 || name.length() > 120 || !phone.matches("[+0-9 ()-]{7,32}")
                 || branch.length() > 80 || !field(input, "courseId").isEmpty())
             return error(400, "VALIDATION", "Check your account details and phone number.");
@@ -335,6 +329,12 @@ class FirebaseLogin {
                 """.formatted(emailLookup ? "u.email=? COLLATE NOCASE" : "u.id=?"), identity);
         if (users.size() != 1) return null;
         var user = users.getFirst();
+        if (!Set.of("student","trainer").contains(user.get("role"))) return null;
+        if ("trainer".equals(user.get("role")) && DemoWorkspace.current() == null
+                && !TRAINER_EMAIL.equalsIgnoreCase(String.valueOf(user.get("email")))) return null;
+        if (TRAINER_EMAIL.equalsIgnoreCase(String.valueOf(user.get("email"))) && !"trainer".equals(user.get("role"))) return null;
+        user.put("isLeadTrainer", "trainer".equals(user.get("role")) &&
+                (DemoWorkspace.current() != null || TRAINER_EMAIL.equalsIgnoreCase(String.valueOf(user.get("email")))));
         var id = user.get("id");
         user.put("isOwnerAdmin", ((Number) user.get("isOwnerAdmin")).intValue() != 0);
         var scopes = database.queryForList("""

@@ -1,6 +1,5 @@
 package com.madman.platform;
 
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -16,14 +15,9 @@ import org.springframework.context.annotation.Configuration;
 
 import java.nio.file.Path;
 import java.util.Map;
-import java.util.Set;
 
 @RestController
 class Website {
-    private static final Set<String> ADMIN_SECTIONS = Set.of(
-            "overview", "profile", "users", "admissions", "students", "courses", "batches", "assessments",
-            "support-tickets", "learner-chat", "professional-support", "billing", "placements",
-            "branches", "reports", "audit-logs", "backups");
     private static final String CSP = """
             default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none';
             script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://www.google.com https://unpkg.com https://cdnjs.cloudflare.com https://checkout.razorpay.com;
@@ -35,15 +29,13 @@ class Website {
             media-src 'self' blob: https:
             """.replace("\n", " ").trim();
     private final Resource index;
-    private final FirebaseLogin login;
 
-    Website(@Value("${madman.site-root:.}") String siteRoot, FirebaseLogin login) {
+    Website(@Value("${madman.site-root:.}") String siteRoot) {
         this.index = new FileSystemResource(Path.of(siteRoot).resolve("index.html"));
-        this.login = login;
     }
 
-    @GetMapping({"/", "/index.html", "/student-access", "/trainer-access", "/staff-access",
-            "/admin-access", "/verify-email", "/reset-password"})
+    @GetMapping({"/", "/index.html", "/student-access", "/trainer-access",
+            "/verify-email", "/reset-password"})
     ResponseEntity<Resource> site() {
         return ResponseEntity.ok().header("Content-Security-Policy", CSP)
                 .header("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
@@ -52,15 +44,10 @@ class Website {
                 .contentType(MediaType.TEXT_HTML).body(index);
     }
 
-    @GetMapping("/admin/{section}")
-    ResponseEntity<?> admin(@org.springframework.web.bind.annotation.PathVariable String section,
-                            HttpServletRequest request) {
-        if (!ADMIN_SECTIONS.contains(section)) return ResponseEntity.notFound().build();
-        var user = login.currentUser(request);
-        if (user == null) return ResponseEntity.status(302).header(HttpHeaders.LOCATION, "/admin-access")
+    @GetMapping({"/admin-access", "/admin/{section}", "/staff-access"})
+    ResponseEntity<?> retiredAdmin() {
+        return ResponseEntity.status(302).header(HttpHeaders.LOCATION, "/trainer-access")
                 .header(HttpHeaders.CACHE_CONTROL, "no-store").build();
-        if (!"admin".equals(user.get("role"))) return ResponseEntity.status(403).build();
-        return site();
     }
 
     @RequestMapping("/api/v1/**")

@@ -93,7 +93,7 @@ window.MadmanLearning=(()=>{
 function chat(courses,threads){
    const active=courses.filter(c=>['Active','Completed'].includes(c.enrollmentStatus));
    return `<div class="learn-workspace"><header class="learn-heading"><h2>Learner Chat</h2></header><div class="learn-chat-grid">
-   <section class="learn-panel"><h3>Ask a question</h3><p>Your questions go to the Admin team.</p>
+   <section class="learn-panel"><h3>Ask a question</h3><p>Your questions go to your Trainer.</p>
    <form id="portalLearnerChat"><div class="field"><label>Question type</label><select name="questionType" id="learnerQuestionType">
    <option value="course" ${active.length?'':'disabled'}>About a course</option><option value="other" ${active.length?'':'selected'}>General question</option></select></div>
    <div class="field" id="learnerCourseField"><label>Course</label><select name="courseId" ${active.length?'required':''}>${active.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></div>

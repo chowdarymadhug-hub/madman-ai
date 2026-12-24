@@ -1,6 +1,7 @@
 (() => {
-  const roles = new Map([['student', 'Student'], ['trainer', 'Trainer'], ['admin', 'Admin']]);
+  const roles = new Map([['student', 'Student'], ['trainer', 'Trainer']]);
   const selected = new URLSearchParams(location.search).get('role');
+  if(selected==='admin'){location.replace('/assets/portal-demo.html?v=4&role=trainer');return;}
   const role = roles.has(selected) ? selected : 'student';
   const endpoint = '/api/v1/demo/' + role;
   const form = document.querySelector('#demoLogin');

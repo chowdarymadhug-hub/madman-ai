@@ -222,6 +222,7 @@ class PortalRecords {
                 FROM batches b JOIN courses c ON c.id=b.course_id JOIN branches br ON br.id=b.branch_id
                 LEFT JOIN trainers t ON t.id=b.trainer_id LEFT JOIN users u ON u.id=t.user_id WHERE 1=1
                 """;
+        if(Boolean.TRUE.equals(account.get("isLeadTrainer")))return Map.of("items",db.queryForList(query+" AND b.status IN ('Active','Published','Draft') ORDER BY b.start_date DESC,b.name"));
         if("trainer".equals(account.get("role")))return Map.of("items",db.queryForList(
                 query+" AND t.user_id=? AND t.active=1 AND b.status='Active' ORDER BY b.start_date DESC,b.name",account.get("id")));
         return adminList(request,"batches.manage","b.branch_id",query,"b.start_date DESC,b.name");

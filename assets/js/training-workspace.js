@@ -2,18 +2,20 @@
 window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const accessEnabled=user.role==='admin'&&(user.isOwnerAdmin||['students.read','billing.read'].every(p=>user.permissions.includes(p)));
-  const adminInbox=user.role==='admin'&&(user.isOwnerAdmin||user.permissions.includes('support.manage'));
-  const nav=['Overview',...(accessEnabled?['Learner access']:[]),...(adminInbox?['Learner inbox']:[]),'Batches','Students','Schedule','Assignments','Attendance','Materials','Assessments','Discussions','Profile'];
+  const adminInbox=user.isLeadTrainer===true;
+  const nav=['Overview',...(accessEnabled?['Learner access']:[]),...(adminInbox?['Learner inbox']:[]),'Batches',...(user.isLeadTrainer?['Courses']:[]),...(user.isLeadTrainer?['Registered students']:[]),'Students','Schedule','Assignments','Attendance','Materials','Assessments','Discussions','Profile'];
   const workspaceGroups=[
-    ['Workspace',['Overview','Batches','Schedule']],
-    ['Learners',['Students','Learner access','Learner inbox','Attendance']],
+    ['Workspace',['Overview','Courses','Batches','Schedule']],
+    ['Learners',['Registered students','Students','Learner access','Learner inbox','Attendance']],
     ['Teaching',['Assignments','Materials','Assessments','Discussions']],
     ['Account',['Profile']]
   ];
   const icons={
     Overview:'<path d="m3 10 9-7 9 7v11H3zM9 21v-8h6v8"/>',
     'Learner access':'<rect x="3" y="5" width="18" height="15" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M5 17c1-4 7-4 8 0m2-7h4m-4 4h4"/>',
+    Courses:'<path d="M3 5h7l2 2h9v13H3zM7 11h10M7 15h7"/>',
     Batches:'<path d="M3 7h18v13H3zM6 3h12v4M7 12h10"/>',
+    'Registered students':'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m-2 3a5 5 0 0 1 6 5v1"/>',
     Students:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v1"/>',
     Schedule:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
     Assignments:'<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7"/>',
@@ -81,6 +83,22 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
     }
 
   }
+  content.addEventListener('input',event=>{
+    if(event.target.id!=='registeredSearch')return;
+    const text=event.target.value.trim().toLowerCase();
+    content.querySelectorAll('[data-registered-row]').forEach(row=>row.hidden=!row.dataset.search.includes(text));
+  },{signal:listeners.signal});
+  content.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-registered-student]');
+    if(!button)return;
+    const target=button.closest('[data-registered-row]').querySelector('[data-registered-profile]');
+    button.disabled=true;
+    try{
+      const record=await get(base+'/registered-students/'+encodeURIComponent(button.dataset.registeredStudent));
+      target.innerHTML=panel('Student profile',details(record.student)+list(record.items||[],item=>details(item))+panel('Course enrollments',list(record.enrollments||[],item=>row(item.course,item.status+' · '+item.progressPercent+'%'))));
+    }catch(error){target.textContent=error.message}
+    finally{button.disabled=false}
+  },{signal:listeners.signal});
   function batchPicker(){
     return batches.length?`<div class="training-picker">${select('batchId','Batch',batches.map(b=>({id:b.id,name:b.name+' · '+b.course})))}</div>`:empty('No accessible batches yet.');
   }
@@ -88,9 +106,15 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
     return `<div class="workspace-card-grid">${list(batches,b=>`<article class="workspace-item"><span class="workspace-badge">${esc(b.status)}</span><h3>${esc(b.name)}</h3><p>${esc(b.course)} · ${esc(b.mode)}</p><p>${b.studentCount} students · ${esc(b.branch)}</p>${btn('Open batch',`data-training-batch="${esc(b.id)}"`)}</article>`)}</div>`;
   }
   async function view(){
+    if(section==='Registered students'){
+      const items=(await get(base+'/registered-students')).items||[];
+      return panel('All registered students · '+items.length,
+        '<p>Includes students who have registered without selecting a course or batch.</p><div class="field"><label for="registeredSearch">Search students</label><input id="registeredSearch" type="search" placeholder="Name, email, phone or city"></div>'+
+        list(items,student=>`<details class="training-row" data-registered-row data-search="${esc([student.name,student.email,student.phone,student.city].join(' ').toLowerCase())}"><summary><b>${esc(student.name)}</b> · ${esc(student.status)}</summary><p>${esc(student.email)} · ${esc(student.phone||'No phone')}</p><small>${esc(student.branch||'No training centre')} · ${student.enrollments} enrollments · Registered ${date(student.registeredAt)}</small>${btn('View profile',`data-registered-student="${esc(student.id)}"`)}<div data-registered-profile></div></details>`,'No students have registered yet.'));
+    }
     if(section==='Learner access')return '<div data-learner-access></div>';
     if(section==='Learner inbox'){
-      const items=(await get('/admin/learner-chat')).items||[];
+      const items=(await get(base+'/learner-inbox')).items||[];
       return panel('Student questions',list(items,t=>`<article class="training-row"><b>${esc(t.topic)}</b>
         <small>${esc(t.studentName)} · ${esc(t.studentEmail)} · ${esc(t.course||'General')}</small><p>${esc(t.message)}</p>
         ${(t.replies||[]).map(r=>`<p><b>${esc(r.authorName)}</b> · ${esc(r.message)}</p>`).join('')}
@@ -98,22 +122,28 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
     }
     if(section==='Profile'){
       return `<div class="profile-banner"><div class="profile-cover"></div><div class="profile-header"><span class="profile-avatar">${esc((profile.name||'T')[0])}</span><strong>${esc(profile.name)}</strong></div><div class="profile-tabs"><b>Professional profile</b></div></div>
-        ${panel('About you',form('profile',`<div class="profile-fields">${field('name','Name','text',profile.name)}<div class="field"><label>Email</label><input type="email" value="${esc(profile.email)}" readonly></div>${field('phone','Phone','tel',profile.phone||'',false)}</div><p class="muted">Contact an administrator to change your account email.</p>
+        ${panel('About you',form('profile',`<div class="profile-fields">${field('name','Name','text',profile.name)}<div class="field"><label>Email</label><input type="email" value="${esc(profile.email)}" readonly></div>${field('phone','Phone','tel',profile.phone||'',false)}</div><p class="muted">This Trainer email is fixed.</p>
         <div class="field"><label>Professional bio</label><textarea name="bio">${esc(profile.bio)}</textarea></div>${field('expertise','Areas of expertise (comma separated)','text',profile.expertise.join(', '),false)}`,'Save profile'))}`;
     }
     batches=(await get(base+'/batches')).items;
     if(section==='Overview'){
       const total=batches.reduce((n,b)=>n+b.studentCount,0);
-      return `<div class="student-welcome"><div><span class="student-eyebrow">TRAINING WORKSPACE</span><h2>Welcome back, ${esc(user.fullName.split(' ')[0])}</h2><p>Manage your batches and learner activity.</p></div></div>
+      return `<div class="student-welcome"><div><span class="student-eyebrow">TRAINING WORKSPACE</span><h2>Welcome back, ${esc(user.fullName.split(' ')[0])}</h2><p>Manage courses, batches and all registered learners.</p></div></div>
       <div class="student-stat-row"><article class="student-stat"><span>Active batches</span><b>${batches.filter(b=>b.status==='Active').length}</b></article><article class="student-stat"><span>Batch enrollments</span><b>${total}</b></article></div>
       `+(accessEnabled?panel('Student access',btn('Open student access dashboard','data-training-nav="Learner access"')):'')+panel('Your batches',batchCards());
+    }
+    if(section==='Courses'){
+      const items=(await get(base+'/courses')).items||[];
+      return panel('Courses',list(items,c=>row(c.name,c.level+' · '+c.status)))+
+        panel('Create course',form('course',field('name','Course name')+field('slug','URL slug','text','')+
+          area('shortDescription','Description')+'<div class="field"><label>Publication</label><select name="status"><option>Published</option><option>Draft</option></select></div>','Create course'));
     }
     if(section==='Batches'){
       let create='';
       try {
         const o=await get(base+'/batch-options');
         create=panel('Create batch',form('batch',field('name','Batch name')+select('courseId','Course',o.courses)+
-          (user.role==='admin'?select('branchId','Training centre',o.branches):'')+
+          (user.isLeadTrainer?select('branchId','Training centre',o.branches):'')+
           `<div class="field"><label>Mode</label><select name="mode"><option>Online</option><option>Hybrid</option></select></div>`+
           field('capacity','Capacity','number','30')+field('startDate','Start date','date')+field('endDate','End date','date','',false)+
           (user.role==='admin'?select('trainerId','Trainer',o.trainers):''),'Create batch'));
@@ -268,10 +298,11 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
     const submit=f.querySelector('button[type=submit],button:not([type])');if(submit)submit.disabled=true;
     try{
       let path=base+'/batches/'+encodeURIComponent(batchId),body=d;
-      if(type==='inbox-reply'){await post('/admin/learner-chat/'+encodeURIComponent(f.dataset.id)+'/replies',{message:d.message});await render('Learner inbox');return}
+      if(type==='inbox-reply'){await post(base+'/learner-inbox/'+encodeURIComponent(f.dataset.id)+'/replies',{message:d.message});await render('Learner inbox');return}
       if(type==='assignment-question'){await post(base+'/assignments/'+encodeURIComponent(d.assignmentId)+'/questions',{...d,points:Number(d.points),choices:String(d.choices||'').split('\n').map(x=>x.trim()).filter(Boolean)});await render('Assignments');return}
       if(type==='profile'){await put(base+'/profile',{theme,name:d.name,phone:d.phone,bio:d.bio||'',expertise:String(d.expertise||'').split(',').map(x=>x.trim()).filter(Boolean)});profile=await get(base+'/profile');user.fullName=profile.name;message(f,'Profile saved.');return}
-      if(type==='batch'){path=base+'/batches';body={...d,capacity:Number(d.capacity)}}
+      if(type==='course'){path=base+'/courses';body=d}
+      if(type==='batch'){path=base+'/batches';body={...d,capacity:Number(d.capacity),status:'Active'}}
       if(type==='class'){path+='/classes';body={...d,startsAt:iso(d.startsAt),endsAt:iso(d.endsAt)}}
       if(type==='assignment'){path+='/assignments';body={...d,dueAt:iso(d.dueAt),allowResubmit:f.elements.allowResubmit.checked}}
       if(type==='enroll')path+='/students';

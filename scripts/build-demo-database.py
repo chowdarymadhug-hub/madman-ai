@@ -19,12 +19,11 @@ with tempfile.TemporaryDirectory() as directory:
             INSERT INTO users(id,email,full_name,branch_id,status,email_verified_at,is_owner_admin) VALUES
               ('demo-student','student@demo.test','Demo Student','demo-centre','Active','2026-01-01',0),
               ('demo-trainer','trainer@demo.test','Demo Trainer','demo-centre','Active','2026-01-01',0),
-              ('demo-admin','admin@demo.test','Demo Admin','demo-centre','Active','2026-01-01',1),
-              ('demo-pending','pending@demo.test','Sample Trainer Applicant','demo-centre','Pending','2026-01-01',0);
+              ('demo-unassigned','sample.learner@demo.test','Sample Learner',NULL,'Active','2026-01-01',0);
             INSERT INTO user_roles(user_id,role_id) VALUES
-              ('demo-student',1),('demo-trainer',2),('demo-admin',3),('demo-pending',2);
-            INSERT INTO students(id,user_id,branch_id) VALUES ('demo-learner','demo-student','demo-centre');
-            INSERT INTO trainers(id,user_id,active) VALUES ('demo-instructor','demo-trainer',1),('demo-applicant','demo-pending',0);
+              ('demo-student',1),('demo-trainer',2),('demo-unassigned',1);
+            INSERT INTO students(id,user_id,branch_id) VALUES ('demo-learner','demo-student','demo-centre'),('demo-unassigned-student','demo-unassigned',NULL);
+            INSERT INTO trainers(id,user_id,active) VALUES ('demo-instructor','demo-trainer',1);
             INSERT INTO courses(id,slug,name,short_description,status,fee_minor) VALUES
               ('demo-sql','demo-sql','SQL Foundations','Learn filtering and querying data.','Published',0);
             INSERT INTO batches(id,branch_id,course_id,trainer_id,name,mode,capacity,start_date,status) VALUES
