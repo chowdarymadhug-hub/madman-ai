@@ -186,7 +186,7 @@ class StudentPortal {
                 WHERE student_id=? AND course_id=? AND status IN ('Active','Completed')
                 """,Integer.class,id,course)==0)
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Choose one of your accessible courses.");
-        var trainerEmail=DemoWorkspace.current()==null?FirebaseLogin.TRAINER_EMAIL:"trainer@demo.test";
+        var trainerEmail=FirebaseLogin.TRAINER_EMAIL;
         var trainers=db.queryForList("SELECT id FROM users WHERE email=? COLLATE NOCASE AND status='Active'",String.class,trainerEmail);
         var thread = UUID.randomUUID().toString();
         db.update("""

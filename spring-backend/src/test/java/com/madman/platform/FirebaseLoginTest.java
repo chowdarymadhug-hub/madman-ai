@@ -104,8 +104,10 @@ class FirebaseLoginTest {
         when(tokens.verify("registration-token")).thenReturn(Optional.of(
                 new FirebaseTokens.Identity("new-uid", "new-student@example.com", false)));
         mvc.perform(registration("admin")).andExpect(status().isBadRequest());
-        mvc.perform(registration("student")).andExpect(status().isCreated());
-        mvc.perform(registration("student")).andExpect(status().isConflict());
+        var signup = mvc.perform(registration("student")).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.user.email").value("new-student@example.com")).andReturn();
+        assertThat(signup.getResponse().getHeader("Set-Cookie")).contains("HttpOnly");
+        db.update("INSERT INTO sessions VALUES('original','{\"csrfToken\":\"test-csrf\"}',?)", System.currentTimeMillis()+60000);
         assertThat(db.queryForObject("""
                 SELECT count(*) FROM students s JOIN users u ON s.user_id=u.id
                 WHERE u.email='new-student@example.com' AND s.branch_id IS NULL AND u.firebase_uid='new-uid' AND u.email_verified_at IS NULL
@@ -134,7 +136,7 @@ class FirebaseLoginTest {
         db.execute("CREATE TABLE IF NOT EXISTS branches(id TEXT,status TEXT)");
         db.update("INSERT INTO branches VALUES('demo-branch','Active')");
         when(tokens.verify("demo-student-token")).thenReturn(Optional.of(
-                new FirebaseTokens.Identity("demo-student-uid", "student@demo.test", true)));
+                new FirebaseTokens.Identity("student-registration-uid", "student@example.test", true)));
         when(tokens.verify("other-trainer-token")).thenReturn(Optional.of(
                 new FirebaseTokens.Identity("other-trainer-uid", "trainer@demo.test", true)));
         when(tokens.verify("wrong-owner-token")).thenReturn(Optional.of(
@@ -142,6 +144,7 @@ class FirebaseLoginTest {
         when(tokens.verify("owner-token")).thenReturn(Optional.of(
                 new FirebaseTokens.Identity("EWpojs0jvle4mc4r2OOpqvQCeoP2", FirebaseLogin.TRAINER_EMAIL, true)));
         mvc.perform(registration("student","demo-student-token","")).andExpect(status().isCreated());
+        db.update("INSERT INTO sessions VALUES('original','{\"csrfToken\":\"test-csrf\"}',?)", System.currentTimeMillis()+60000);
         mvc.perform(registration("trainer","other-trainer-token","demo-branch")).andExpect(status().isBadRequest());
         mvc.perform(request("trainer","wrong-owner-token")).andExpect(status().isForbidden());
         db.update("INSERT INTO users VALUES('owner',?,'Owner',NULL,NULL,1,'Active','verified',NULL,NULL)",FirebaseLogin.TRAINER_EMAIL);
@@ -156,61 +159,18 @@ class FirebaseLoginTest {
     }
 
     @Test
-    void authenticatesAllDemoRolesAndKeepsLiveAdminPrivate() throws Exception {
-        mvc.perform(post("/api/v1/demo/admin/login").contentType("application/json").content("{}"))
-                .andExpect(status().isNotImplemented());
-        for (var role : java.util.List.of("student", "trainer")) {
-            var route = "/api/v1/demo/" + role;
-            mvc.perform(get(route)).andExpect(status().isUnauthorized());
-            mvc.perform(post(route + "/login").contentType("application/json").content("{}"))
-                    .andExpect(status().isUnauthorized());
-            var result = mvc.perform(post(route + "/login").contentType("application/json")
-                    .content("""
-                            {"email":"%s@demo.test","password":"MadmanDemo!2026"}
-                            """.formatted(role)))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.workspace").value("/" + role + "-access?demo=1")).andReturn();
-            var demoSession = (org.springframework.mock.web.MockHttpSession) result.getRequest().getSession(false);
-            mvc.perform(get(route).session(demoSession)).andExpect(status().isOk());
-            mvc.perform(get("/admin/overview").session(demoSession)).andExpect(status().isFound());
-            var auth = mvc.perform(get("/api/v1/auth/me").session(demoSession).header("X-Madman-Demo", role))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value(role)).andReturn();
-            var token = new com.fasterxml.jackson.databind.ObjectMapper().readTree(auth.getResponse().getContentAsString())
-                    .path("csrfToken").asText();
-            switch (role) {
-                case "student" -> {
-                    mvc.perform(get("/api/v1/training/registered-students").session(demoSession).header("X-Madman-Demo", role)).andExpect(status().isForbidden());
-                    mvc.perform(get("/api/v1/student/courses").session(demoSession).header("X-Madman-Demo", role))
-                            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].name").value("SQL Foundations"));
-                    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/student/theme")
-                            .session(demoSession).header("X-Madman-Demo", role).header("X-CSRF-Token", token)
-                            .contentType("application/json").content("""
-                                    {"theme":"Dark"}
-                                    """)).andExpect(status().isOk());
-                    mvc.perform(get("/api/v1/student/access").session(demoSession).header("X-Madman-Demo", role))
-                            .andExpect(status().isOk()).andExpect(jsonPath("$.theme").value("Dark"));
-                }
-                case "trainer" -> {
-                    mvc.perform(get("/api/v1/training/batches").session(demoSession).header("X-Madman-Demo", role))
-                            .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1));
-                    mvc.perform(get("/api/v1/training/registered-students").session(demoSession).header("X-Madman-Demo", role))
-                            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].email").value("student@demo.test"))
-                            .andExpect(jsonPath("$.items[1].email").value("sample.learner@demo.test"))
-                            .andExpect(jsonPath("$.items[1].enrollments").value(0));
-                    mvc.perform(post("/api/v1/training/courses").session(demoSession).header("X-Madman-Demo", role)
-                            .contentType("application/json").content("""
-                                    {"name":"New course","slug":"new-course","status":"Published"}
-                                    """)).andExpect(status().isForbidden());
-                    mvc.perform(post("/api/v1/training/courses").session(demoSession).header("X-Madman-Demo", role)
-                            .header("X-CSRF-Token",token).contentType("application/json").content("""
-                                    {"name":"New course","slug":"new-course","status":"Published"}
-                                    """)).andExpect(status().isCreated());
-                    mvc.perform(get("/api/v1/admin/users").session(demoSession).header("X-Madman-Demo", role))
-                            .andExpect(status().isForbidden());
-                }
-            }
-            mvc.perform(delete(route + "/logout").session(demoSession)).andExpect(status().isNoContent());
-            assertThat(demoSession.isInvalid()).isTrue();
-        }
+    void demoAccountsAndEndpointsAreRetired() throws Exception {
+        mvc.perform(post("/api/v1/demo/student/login").contentType("application/json").content("{}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/demo/trainer/login").contentType("application/json").content("{}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/auth/login/local-trainer-demo").contentType("application/json").content("{}"))
+                .andExpect(status().isNotFound());
+        db.update("UPDATE users SET email='student@demo.test' WHERE id='student-id'");
+        when(tokens.verify("demo-token")).thenReturn(Optional.of(
+                new FirebaseTokens.Identity("firebase-uid", "student@demo.test", true)));
+        mvc.perform(request("student","demo-token")).andExpect(status().isForbidden());
+        mvc.perform(registration("student","demo-token","")).andExpect(status().isBadRequest());
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder registration(String role) throws Exception {

@@ -50,6 +50,11 @@ class Website {
                 .header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
+    @RequestMapping({"/api/v1/demo/**", "/api/v1/auth/login/local-trainer-demo"})
+    ResponseEntity<?> removedDemo() {
+        return ResponseEntity.notFound().build();
+    }
+
     @RequestMapping("/api/v1/**")
     ResponseEntity<?> pending() {
         return ResponseEntity.status(501).header(HttpHeaders.CACHE_CONTROL, "no-store")

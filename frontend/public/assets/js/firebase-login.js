@@ -15,30 +15,37 @@ const app = initializeApp({
   measurementId: 'G-BM2RNWEH6Q'
 });
 const auth = initializeAuth(app, { persistence: inMemoryPersistence, popupRedirectResolver: browserPopupRedirectResolver });
-export async function login(method, email, password) {
+async function tokenFor(operation) {
   try {
-    if (method === 'reset') {
-      await sendPasswordResetEmail(auth,email);
-      return {message:'Check your inbox for a Firebase password reset link.'};
-    }
-    const result = await (method === 'google' ? signInWithPopup(auth,new GoogleAuthProvider())
-      : method === 'create' ? createUserWithEmailAndPassword(auth,email,password)
-      : signInWithEmailAndPassword(auth,email,password));
-    return {idToken:await result.user.getIdToken()};
-  } finally { await signOut(auth); }
-}
-
-export async function register(email, password) {
-  try {
-    let result;
-    try {
-      result = await createUserWithEmailAndPassword(auth,email,password);
-    } catch (error) {
-      if (error.code !== 'auth/email-already-in-use') throw error;
-      result = await signInWithEmailAndPassword(auth,email,password);
-    }
-    return {idToken:await result.user.getIdToken(true)};
+    const credential = await operation();
+    return await credential.user.getIdToken(true);
   } finally {
     await signOut(auth);
   }
+}
+
+export function signIn(email, password) {
+  return tokenFor(() => signInWithEmailAndPassword(auth, email, password));
+}
+
+export function signInGoogle() {
+  const provider = new GoogleAuthProvider();
+  return tokenFor(() => signInWithPopup(auth, provider));
+}
+
+export function signUp(email, password) {
+  return tokenFor(async () => {
+    try {
+      return await createUserWithEmailAndPassword(auth, email, password);
+    } catch (error) {
+      // A previous registration may have created the Firebase account before
+      // the portal profile was saved. Verify the password before retrying.
+      if (error.code !== 'auth/email-already-in-use') throw error;
+      return signInWithEmailAndPassword(auth, email, password);
+    }
+  });
+}
+
+export function resetPassword(email) {
+  return sendPasswordResetEmail(auth, email);
 }

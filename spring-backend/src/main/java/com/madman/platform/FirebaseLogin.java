@@ -45,7 +45,6 @@ class FirebaseLogin {
     private final String sessionSecret;
     private final String publicOrigin;
     private final Duration sessionTtl;
-    private final boolean localTrainerDemo;
     FirebaseLogin(JdbcTemplate database, TransactionTemplate transaction, ObjectMapper json,
                   FirebaseTokens tokens, @Value("${SESSION_SECRET}") String sessionSecret,
                   @Value("${madman.public-origin}") URI origin,
@@ -57,7 +56,6 @@ class FirebaseLogin {
         this.sessionSecret = sessionSecret;
         this.publicOrigin = origin.getScheme() + "://" + origin.getAuthority();
         this.sessionTtl = Duration.ofHours(ttlHours);
-        this.localTrainerDemo = false;
         if (sessionSecret.length() < 32 || ttlHours < 1 || ttlHours > 168) {
             throw new IllegalArgumentException("Configure the session secret and expiry");
         }
@@ -145,11 +143,6 @@ class FirebaseLogin {
         database.update("DELETE FROM sessions WHERE json_extract(sess,'$.userId')=? AND sid<>?", id, previous);
     }
 
-    @PostMapping("/api/v1/auth/login/local-trainer-demo")
-    ResponseEntity<?> trainerDemo() {
-        return error(404,"DEMO_UNAVAILABLE","Use the isolated Trainer demo from the Trainer sign-in page.");
-    }
-
     private ResponseEntity<?> completeLogin(String previous,Map<String,Object> user,String provider){
         if(database.update("DELETE FROM sessions WHERE sid=? AND expired>?",previous,System.currentTimeMillis())!=1)
             return error(403,"CSRF_INVALID","Refresh the page and try again.");
@@ -182,7 +175,7 @@ class FirebaseLogin {
         String name = field(input, "fullName");
         String phone = field(input, "phone");
         String branch = field(input, "branchId");
-        if (TRAINER_EMAIL.equalsIgnoreCase(identity.email()) || !"student".equals(role)
+        if (TRAINER_EMAIL.equalsIgnoreCase(identity.email()) || identity.email().toLowerCase(java.util.Locale.ROOT).endsWith("@demo.test") || !"student".equals(role)
                 || name.length() < 2 || name.length() > 120 || !phone.matches("[+0-9 ()-]{7,32}")
                 || branch.length() > 80 || !field(input, "courseId").isEmpty())
             return error(400, "VALIDATION", "Check your account details and phone number.");
@@ -199,27 +192,27 @@ class FirebaseLogin {
                     WHERE NOT EXISTS(SELECT 1 FROM users WHERE email=? COLLATE NOCASE OR firebase_uid=?)
                     ON CONFLICT DO NOTHING
                     """, id, identity.email(), name, phone, identity.emailVerified(), branchId, identity.uid(), identity.email(), identity.uid());
-            if (inserted != 1)
+            if (inserted != 1) {
+                var existing = portalUser(identity.email(), true);
+                if (existing != null && "student".equals(existing.get("role")) &&
+                        database.queryForObject("SELECT count(*) FROM users WHERE id=? AND firebase_uid=?", Integer.class,
+                                existing.get("id"), identity.uid()) == 1)
+                    return completeLogin(sessionId, existing, "firebase");
                 return error(409, "EMAIL_EXISTS", "An account already uses this email. Sign in instead.");
-            if (database.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code=?", id, role) != 1)
-                throw new IllegalStateException("The selected portal role has not been initialized.");
-            database.update("INSERT INTO notification_preferences(user_id,email_enabled,whatsapp_enabled) VALUES(?,1,0)", id);
-            switch (role) {
-                case "student" -> database.update("INSERT INTO students(id,user_id,branch_id) VALUES(?,?,?)",
-                        UUID.randomUUID().toString(), id, branchId);
-                case "trainer" -> database.update("INSERT INTO trainers(id,user_id,active) VALUES(?,?,0)",
-                        UUID.randomUUID().toString(), id);
-                case "professional" -> database.update("""
-                        INSERT INTO professional_profiles(user_id,branch_id,job_title,employer,primary_technology,support_goal)
-                        VALUES(?,?,?,?,?,?)
-                        """, id, branchId, limited(input,"jobTitle",120), limited(input,"employer",160),
-                        limited(input,"primaryTechnology",120), limited(input,"supportGoal",2000));
             }
+            if (database.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code='student'", id) != 1)
+                throw new IllegalStateException("The student role has not been initialized.");
+            database.update("INSERT INTO notification_preferences(user_id,email_enabled,whatsapp_enabled) VALUES(?,1,0)", id);
+            database.update("INSERT INTO students(id,user_id,branch_id) VALUES(?,?,?)", UUID.randomUUID().toString(), id, branchId);
             database.update("INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata_json) VALUES(?,'register','user',?,'{}')", id, id);
-            String message = role.equals("trainer") ? "Account created. The institute must approve trainer access before you can sign in."
-                    : "Account created. You can now sign in.";
-            return ResponseEntity.status(201).header(HttpHeaders.CACHE_CONTROL, "no-store")
-                    .body(Map.of("ok", true, "message", message));
+            var user = portalUser(id, false);
+            if (user == null) throw new IllegalStateException("Student account could not be loaded.");
+            var signedIn = completeLogin(sessionId, user, "firebase");
+            if (!signedIn.getStatusCode().is2xxSuccessful()) {
+                status.setRollbackOnly();
+                return signedIn;
+            }
+            return ResponseEntity.status(201).headers(signedIn.getHeaders()).body(signedIn.getBody());
         });
     }
 
@@ -227,25 +220,14 @@ class FirebaseLogin {
         return input.path(name).asText("").trim();
     }
 
-    private static String limited(JsonNode input, String name, int limit) {
-        String value = field(input, name);
-        return value.substring(0, Math.min(value.length(), limit));
-    }
-
     @GetMapping({"/api/v1/auth/csrf", "/api/v1/auth/me"})
     ResponseEntity<?> session(HttpServletRequest request) {
-        var demo = DemoWorkspace.current();
-        if (demo != null)
-            return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store")
-                    .body(Map.of("user", currentUser(request), "csrfToken", demo.csrf,
-                            "registrationProvider", "firebase"));
         var id = signedSessionId(request);
         var state = sessionState(id);
         var result = new LinkedHashMap<String, Object>();
         if (request.getRequestURI().endsWith("/me")) {
             result.put("user", activeUser(state));
             result.put("registrationProvider", "firebase");
-            result.put("localTrainerDemo", localTrainerDemo);
         }
         var response = ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store");
         if (state == null) {
@@ -274,13 +256,6 @@ class FirebaseLogin {
     }
 
     void requireCsrf(HttpServletRequest request) {
-        var demo = DemoWorkspace.current();
-        if (demo != null) {
-            if (request.getHeader("X-CSRF-Token") == null || !same(demo.csrf, request.getHeader("X-CSRF-Token")))
-                throw new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.FORBIDDEN, "Refresh the demo page.");
-            return;
-        }
         var origin = request.getHeader("Origin");
         var id = signedSessionId(request);
         if ((origin != null && !origin.equals(publicOrigin))
@@ -290,8 +265,6 @@ class FirebaseLogin {
     }
 
     Map<String, Object> currentUser(HttpServletRequest request) {
-        var demo = DemoWorkspace.current();
-        if (demo != null) return portalUser(demo.userId(), false);
         return activeUser(sessionState(signedSessionId(request)));
     }
 
@@ -339,17 +312,17 @@ class FirebaseLogin {
                 SELECT u.id,u.email,u.full_name AS fullName,u.phone,r.code AS role,r.label AS roleLabel,
                        u.branch_id AS branchId,u.is_owner_admin AS isOwnerAdmin
                 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
-                WHERE %s AND u.status='Active' AND (u.email_verified_at IS NOT NULL OR u.firebase_uid IS NOT NULL)
+                WHERE %s AND u.status='Active' AND lower(u.email) NOT LIKE '%%@demo.test' AND (u.email_verified_at IS NOT NULL OR u.firebase_uid IS NOT NULL)
                 AND (r.code<>'trainer' OR EXISTS(SELECT 1 FROM trainers t WHERE t.user_id=u.id AND t.active=1))
                 """.formatted(emailLookup ? "u.email=? COLLATE NOCASE" : "u.id=?"), identity);
         if (users.size() != 1) return null;
         var user = users.getFirst();
         if (!Set.of("student","trainer").contains(user.get("role"))) return null;
-        if ("trainer".equals(user.get("role")) && DemoWorkspace.current() == null
+        if ("trainer".equals(user.get("role"))
                 && !TRAINER_EMAIL.equalsIgnoreCase(String.valueOf(user.get("email")))) return null;
         if (TRAINER_EMAIL.equalsIgnoreCase(String.valueOf(user.get("email"))) && !"trainer".equals(user.get("role"))) return null;
         user.put("isLeadTrainer", "trainer".equals(user.get("role")) &&
-                (DemoWorkspace.current() != null || TRAINER_EMAIL.equalsIgnoreCase(String.valueOf(user.get("email")))));
+                TRAINER_EMAIL.equalsIgnoreCase(String.valueOf(user.get("email"))));
         var id = user.get("id");
         user.put("isOwnerAdmin", ((Number) user.get("isOwnerAdmin")).intValue() != 0);
         var scopes = database.queryForList("""

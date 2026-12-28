@@ -60,6 +60,7 @@ class TrainingWorkspace {
                 FROM students s JOIN users u ON u.id=s.user_id
                 JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id AND r.code='student'
                 LEFT JOIN branches br ON br.id=s.branch_id
+                WHERE lower(u.email) NOT LIKE '%@demo.test'
                 ORDER BY u.created_at DESC,u.full_name,s.id
                 """));
     }
@@ -74,7 +75,7 @@ class TrainingWorkspace {
                        s.profile_json AS profile
                 FROM students s JOIN users u ON u.id=s.user_id
                 JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id AND r.code='student'
-                WHERE s.id=?
+                WHERE s.id=? AND lower(u.email) NOT LIKE '%@demo.test'
                 """, id);
         if (rows.isEmpty()) throw missing("Registered student not found.");
         decode(rows, "profile", "profile");

@@ -1,6 +1,5 @@
 /* Server-backed portal and public form integration for MADMAN AI TECHNOLOGIES. */
 (()=>{
-  const demoMode=new URLSearchParams(location.search).get('demo')==='1';
   const API='/api/v1', $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
   let csrf='', user=null, activeRole=null, renderGeneration=0,currentPortalSection='';
   let trainingWorkspace=null,trainingUserId='',trainingMode=true;
@@ -8,18 +7,8 @@
   let studentFeatures={courses:true,schedule:true,assignments:true,tests:true,discussions:true,ai:true,applications:true,certificates:true,billing:true};
   const studentSectionFeatures={'My Courses':'courses',Schedule:'schedule',Assignments:'assignments',Tests:'tests','Learner Chat':'discussions','Ask AI':'ai',Certificates:'certificates','Pay & Invoices':'billing'};
   const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const registrationBranches=[{id:'BR-MARATHAHALLI-001',branchName:'Madman AI Technologies',city:'Marathahalli'}];
-  const registrationCourses=[
-    {id:'COURSE-AWS-DATA-ENGINEERING',name:'AWS Data Engineering'},
-    {id:'COURSE-AZURE-DATA-ENGINEERING',name:'Azure Data Engineering'},
-    {id:'COURSE-APACHE-AIRFLOW',name:'Apache Airflow'},
-    {id:'COURSE-DATABRICKS-PYSPARK',name:'Databricks & PySpark'},
-    {id:'COURSE-SNOWFLAKE-DATA-ENGINEERING',name:'Snowflake Data Engineering'},
-    {id:'COURSE-PYTHON-PROGRAMMING',name:'Python Programming'},
-    {id:'COURSE-SQL-DATABASE',name:'SQL & Database'}
-  ];
   async function request(path,options={}){
-    const headers=new Headers(options.headers||{}); if(demoMode)headers.set('X-Madman-Demo',accessRole); if(options.body&&!(options.body instanceof FormData))headers.set('Content-Type','application/json');
+    const headers=new Headers(options.headers||{}); if(options.body&&!(options.body instanceof FormData))headers.set('Content-Type','application/json');
     if(!['GET','HEAD','OPTIONS'].includes((options.method||'GET').toUpperCase()))headers.set('x-csrf-token',csrf);
     const res=await fetch(API+path,{credentials:'same-origin',...options,headers});
     const type=res.headers.get('content-type')||''; const data=type.includes('json')?await res.json():await res.text();
@@ -66,123 +55,131 @@
     if(['admin','trainer','student'].includes(accessRole))document.body.dataset.workspaceRole=accessRole;
     document.title=title+' | Madman AI Technologies';
   }
-  function openAuth(){
-    const html=`<div class="auth-layout"><section class="auth-panel"><span class="auth-eyebrow">ACCOUNT ACCESS</span><img class="auth-logo" src="/assets/images/madman-ai-logo-transparent.png" alt="Madman AI Technologies"><h2>${accessRole?accessName+" sign in":"Sign in"}</h2>${accessRole==="trainer"||accessRole==="student"?`<p><a href="/assets/course-video.html#${accessRole==="trainer"?"trainer":"courses"}">Preview course videos</a></p>`:""}<p class="muted">Use your email or Google account.</p><div id="authEmailPanel"><div class="field"><label>Email</label><input id="authEmail" type="email" autocomplete="username"></div><div class="field"><label>Password</label><input id="authPassword" type="password" autocomplete="current-password"></div><button class="btn auth-wide" id="authSubmit">Sign in with email</button><button class="btn secondary auth-wide" id="authForgot">Forgot password?</button></div><button type="button" class="btn secondary auth-wide" id="googleLogin">Continue with Google</button><p id="authMessage" class="muted" aria-live="polite"></p>${['student','trainer','admin'].includes(accessRole)?`<details class="demo-access"><summary>Try the ${accessName} demo</summary><p>Email <code>${accessRole}@demo.test</code><br>Password <code>MadmanDemo!2026</code></p><a class="btn secondary" href="/assets/portal-demo.html?v=4&role=${accessRole}">Open demo sign-in</a></details>`:''}<div class="auth-alternatives"><button class="linkbtn" id="authRegister">Sign up for an account</button></div></section><aside class="auth-story"><div><span class="eyebrow">MADMAN AI TECHNOLOGIES</span><h2>Turn consistent practice into career momentum.</h2><p>Access your courses, assignments, tests, jobs, and company questions in one place.</p></div></aside></div>`;
-    showAccountForm(accessRole?accessName+' Login':'Login / Signup',html);$('#modalRoot .modal')?.classList.add('auth-modal');
-    const setMsg=(s,error=false)=>{const m=$('#authMessage');if(m){m.textContent=s;m.classList.toggle('auth-error',error)}};
-    const firebase = import('./firebase-login.js?v=3').catch(()=>null);
-    async function sdk(){
-      const module=await firebase;
-      if(!module)throw new Error('Firebase unavailable. Use portal email sign-in.');
-      return module;
-    }
-    const exchange=idToken=>post('/auth/login/firebase',{idToken,expectedPortal:accessRole});
-    for(const [id,method] of Object.entries({googleLogin:'google'})){
-      $('#'+id).onclick=async event=>{
-        event.preventDefault();
-        try{
-          const result=await (await sdk()).login(method,$('#authEmail').value.trim(),$('#authPassword').value);
-          if(result.message)return setMsg(result.message);
-          const data=await exchange(result.idToken);
-          user=data.user;closeModal();openPortal();
-        }catch(error){setMsg(error.message,true)}
-      };
-    }
-    $('#authSubmit').onclick=async event=>{
-      const button=event.currentTarget;
-      const email=$('#authEmail').value.trim();
-      const password=$('#authPassword').value;
-      if(!email||!password)return setMsg('Enter your email and password.',true);
-      button.disabled=true;
-      try{
-        if(accessRole&&email.toLowerCase()===accessRole+'@demo.test'&&password==='MadmanDemo!2026'){
-          const response=await fetch('/api/v1/demo/'+accessRole+'/login',{
-            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})
-          });
-          if(!response.ok)throw new Error('Demo sign-in requires the Spring Boot deployment.');
-          location.assign((await response.json()).workspace);
-          return;
-        }
-        if(localTrainerDemo&&accessRole==='trainer'&&email.toLowerCase()==='trainer@demo.test'){
-          const data=await post('/auth/login/local-trainer-demo',{email,password});
-          user=data.user;
-          closeModal();
-          openPortal();
-          return;
-        }
-        let result;
-        const module=email.toLowerCase().endsWith('@demo.test')?null:await firebase;
-        if(module){
-          try{
-            result=await module.login('email',email,password);
-          }catch(error){
-            const localFallback=['auth/invalid-credential','auth/invalid-login-credentials','auth/user-not-found','auth/wrong-password'];
-            if(firebaseRegistration||!localFallback.includes(error.code))throw error;
-          }
-        }
-        if(result?.message)return setMsg(result.message);
-        if(firebaseRegistration&&!result?.idToken)throw new Error('Use your Firebase account to sign in.');
-        const data=result?.idToken
-          ? await exchange(result.idToken)
-          : await post('/auth/login',{email,password,expectedPortal:accessRole});
-        user=data.user;
-        closeModal();
-        openPortal();
-      }catch(error){
-        setMsg(error.message,true);
-      }finally{
-        button.disabled=false;
-      }
-    };
-    $('#authForgot').onclick=async()=>{const email=$('#authEmail').value;if(!email){setMsg('Enter your email first.',true);return}try{const d=firebaseRegistration?await (await sdk()).login('reset',email.trim()):await post('/auth/password/forgot',{email});setMsg(d.message+(d.developmentResetUrl?' '+d.developmentResetUrl:''))}catch(e){setMsg(e.message,true)}};
-    if(adminAccess||accessRole==='trainer'){$('#authRegister').remove();return}
-    $('#authRegister').onclick=()=>accessRole?location.assign(location.pathname+'?mode=signup'):staffAccess?openRegistration():location.assign('/student-access?mode=signup');
+  let firebaseModule;
+  function firebaseSdk(){
+    firebaseModule ||= import('./firebase-login.js?v=4').catch(error=>{firebaseModule=null;throw error});
+    return firebaseModule;
   }
-  let firebaseRegistration=false, localTrainerDemo=false;
-  async function openRegistration(){let branches=registrationBranches,courses=registrationCourses;try{const [branchResult,courseResult]=await Promise.all([get('/public/branches'),get('/public/courses')]);if(branchResult.items?.length)branches=branchResult.items;if(courseResult.items?.length)courses=courseResult.items}catch(error){console.error('Registration catalogue unavailable:',error)}
-    showAccountForm(accessRole?accessName+' Sign Up':'Create your account',`<form id="selfRegister">${accessRole?`<h2>${accessName} sign up</h2><button type="button" class="linkbtn" id="backToRoleLogin">Back to sign in</button>`:""}<input type="hidden" name="role" id="registerRole" value="${accessRole||'professional'}"><div class="field"><label>Full name</label><input name="fullName" autocomplete="name" required minlength="2"></div><div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div><div class="field"><label>Phone</label><input name="phone" type="tel" autocomplete="tel" required></div><div class="field"><label>Password (8 characters minimum)</label><input name="password" type="password" autocomplete="new-password" minlength="8" required></div><div id="registerBranch" class="field"><label>Preferred training centre</label><select name="branchId" required>${branches.map(x=>`<option value="${esc(x.id)}">${esc(x.branchName)} · ${esc(x.city)}</option>`).join('')}</select></div><div id="registerCourse" class="field"><label>Course you are applying for</label><select name="courseId">${courses.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></div><div id="registerMode" class="field"><label>Preferred learning mode</label><select name="mode"><option>Online</option><option>Offline</option><option>Flexible</option></select></div><div id="registerProfessional" class="hidden"><div class="field"><label>Job title</label><input name="jobTitle" maxlength="120"></div><div class="field"><label>Employer</label><input name="employer" maxlength="160"></div><div class="field"><label>Primary technology</label><input name="primaryTechnology" maxlength="120"></div><div class="field"><label>Support goals</label><textarea name="supportGoal" maxlength="2000"></textarea></div></div><label><input name="consent" type="checkbox" required> I agree to the privacy notice and confirm these details are mine.</label><p class="muted" id="registerHelp"></p><button class="btn">Create account</button><p data-backend-message aria-live="polite"></p></form>`);
-    const f=$('#selfRegister'),role=$('#registerRole');const update=()=>{const student=role.value==='student',accountOnly=accessRole==='student';$('#registerBranch').hidden=accountOnly;f.elements.branchId.disabled=accountOnly;f.elements.courseId.disabled=accountOnly;f.elements.mode.disabled=accountOnly;$('#registerCourse').classList.toggle('hidden',!student||accountOnly);$('#registerMode').classList.toggle('hidden',!student||accountOnly);$('#registerProfessional').classList.toggle('hidden',role.value!=='professional');$('#registerHelp').textContent=role.value==='professional'?'Verify your email to open your professional support portal.':accountOnly?'Create your account and sign in immediately.':student?'Student registration also submits a course admission application. Verify your email; the institute must approve admission before course access.':'Trainer access stays disabled until the institute reviews and approves your request.'};if(accessRole){role.value=accessRole;$('#backToRoleLogin').onclick=()=>location.assign(location.pathname)}role.onchange=update;update();f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));if(accessRole)d.role=accessRole;d.consent=f.elements.consent.checked;const submit=f.querySelector('button[type="submit"], button.btn');
-    if(submit?.disabled)return;
-    if(submit)submit.disabled=true;
-    try{
-      if(firebaseRegistration){
-        const sdk=await import('./firebase-login.js?v=3');
-        const result=await sdk.register(d.email.trim(),d.password);
-        if(result.message){feedback(f,result.message);return}
-        delete d.password;
-        d.idToken=result.idToken;
+  function authError(error){
+    const messages={
+      'auth/invalid-email':'Enter a valid email address.',
+      'auth/invalid-credential':'Incorrect email or password. Try again or reset your password.',
+      'auth/wrong-password':'Incorrect email or password. Try again or reset your password.',
+      'auth/user-not-found':'Incorrect email or password. Create an account if you are new.',
+      'auth/email-already-in-use':'An account already uses this email. Sign in instead.',
+      'auth/weak-password':'Choose a stronger password.',
+      'auth/popup-closed-by-user':'Google sign-in was cancelled. You can try again.',
+      'auth/popup-blocked':'Allow the sign-in popup in your browser and try again.',
+      'auth/too-many-requests':'Too many attempts. Try again later.',
+      'auth/network-request-failed':'Check your connection and try again.',
+      'auth/operation-not-allowed':'This sign-in method is currently unavailable.'
+    };
+    return messages[error.code]||error.message||'Unable to sign in. Please try again.';
+  }
+  async function ensureAuthSession(){
+    await get('/auth/me');
+  }
+  function finishAuth(data){
+    if(!data.user)throw new Error('Sign-in could not be completed. Please try again.');
+    user=data.user;
+    history.replaceState(null,'',user.role==='trainer'?'/trainer-access':'/student-access');
+    closeModal();
+    openPortal();
+  }
+  function authLayout(content){
+    return `<div class="auth-layout"><section class="auth-panel">
+      <img class="auth-logo" src="/assets/images/madman-ai-logo-transparent.png" alt="Madman AI Technologies">
+      ${content}</section>
+      <aside class="auth-story"><div><span class="eyebrow">MADMAN AI TECHNOLOGIES</span>
+      <h2>Turn consistent practice into career momentum.</h2><p>Access your learning workspace.</p></div></aside></div>`;
+  }
+  function showAuthMessage(message,error=false){
+    const element=$('#authMessage');
+    if(element){element.textContent=message;element.classList.toggle('auth-error',error)}
+  }
+  function setAuthBusy(form,busy){
+    form.querySelectorAll('button').forEach(button=>button.disabled=busy);
+    form.setAttribute('aria-busy',String(busy));
+  }
+  function openAuth(){
+    const role=accessRole==='trainer'?'trainer':'student';
+    const trainer=role==='trainer';
+    showAccountForm(trainer?'Trainer Login':'Student Login',authLayout(`
+      <h2>${trainer?'Trainer':'Student'} sign in</h2>
+      <p class="muted">${trainer?'Sign in with your authorized Google account.':'Welcome back. Sign in to your account.'}</p>
+      <form id="portalLoginForm">
+        ${trainer?'':`<div class="field"><label for="authEmail">Email</label><input id="authEmail" name="email" type="email" autocomplete="username" required></div>
+          <div class="field"><label for="authPassword">Password</label><input id="authPassword" name="password" type="password" autocomplete="current-password" required></div>
+          <button class="btn auth-wide" type="submit">Sign in</button>
+          <button class="linkbtn" id="authForgot" type="button">Forgot password?</button>`}
+        <button class="btn secondary auth-wide" id="googleLogin" type="button">Continue with Google</button>
+        <p id="authMessage" class="muted" role="status" aria-live="polite"></p>
+      </form>
+      ${trainer?'':'<div class="auth-alternatives">New student? <a href="/student-access?mode=signup">Create an account</a></div>'}
+    `));
+    const form=$('#portalLoginForm');
+    async function signIn(method){
+      if(form.getAttribute('aria-busy')==='true')return;
+      setAuthBusy(form,true);
+      showAuthMessage('Signing in…');
+      try{
+        const sdk=await firebaseSdk();
+        const idToken=method==='google'?await sdk.signInGoogle():await sdk.signIn(form.elements.email.value.trim(),form.elements.password.value);
+        await ensureAuthSession();
+        finishAuth(await post('/auth/login/firebase',{idToken,expectedPortal:role}));
+      }catch(error){showAuthMessage(authError(error),true)}
+      finally{setAuthBusy(form,false)}
+    }
+    form.onsubmit=event=>{event.preventDefault();if(!trainer)signIn('password')};
+    $('#googleLogin').onclick=()=>signIn('google');
+    if(!trainer)$('#authForgot').onclick=async()=>{
+      const email=form.elements.email;
+      if(!email.reportValidity())return;
+      setAuthBusy(form,true);
+      try{
+        await (await firebaseSdk()).resetPassword(email.value.trim());
+        showAuthMessage('Check your inbox for a password reset link.');
+      }catch(error){showAuthMessage(authError(error),true)}
+      finally{setAuthBusy(form,false)}
+    };
+  }
+  function openRegistration(){
+    showAccountForm('Student Sign-up',authLayout(`
+      <h2>Create your student account</h2>
+      <p class="muted">Enter your details to get started.</p>
+      <form id="selfRegister">
+        <div class="field"><label for="registerName">Full name</label><input id="registerName" name="fullName" autocomplete="name" minlength="2" maxlength="120" required></div>
+        <div class="field"><label for="registerPhone">Phone number</label><input id="registerPhone" name="phone" type="tel" autocomplete="tel" minlength="7" maxlength="32" required></div>
+        <div class="field"><label for="registerEmail">Email</label><input id="registerEmail" name="email" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="registerPassword">Password</label><input id="registerPassword" name="password" type="password" autocomplete="new-password" minlength="8" required></div>
+        <label><input name="consent" type="checkbox" required> I agree to the privacy notice and confirm these details are mine.</label>
+        <button class="btn auth-wide" type="submit">Create account</button>
+        <button class="btn secondary auth-wide" id="googleSignup" type="button">Sign up with Google</button>
+        <p id="authMessage" class="muted" role="status" aria-live="polite"></p>
+      </form>
+      <div class="auth-alternatives">Already have an account? <a href="/student-access">Sign in</a></div>
+    `));
+    const form=$('#selfRegister');
+    async function register(method){
+      if(form.getAttribute('aria-busy')==='true')return;
+      if(method==='google'&&![form.elements.fullName,form.elements.phone,form.elements.consent].every(field=>field.reportValidity()))return;
+      const fullName=form.elements.fullName.value.trim();
+      const phone=form.elements.phone.value.trim();
+      if(fullName.length<2||!/^[-+0-9 ()]{7,32}$/.test(phone)){
+        showAuthMessage('Enter a valid name and phone number.',true);return;
       }
-      const r=await post('/auth/register',d);
-      if(firebaseRegistration&&d.role==='student'){
-        const session=await post('/auth/login/firebase',{idToken:d.idToken,expectedPortal:'student'});
-        user=session.user;
-        history.replaceState(null,'','/student-access');
-        openPortal();
-        return;
-      }
-      feedback(f,r.message);if(r.developmentVerificationUrl){const p=document.createElement('p');p.innerHTML=`<a href="${esc(r.developmentVerificationUrl)}">Open verification link</a>`;f.append(p)}}catch(err){
-      const invalidCredential=['auth/invalid-credential','auth/invalid-login-credentials','auth/wrong-password'].includes(err.code);
-      if(firebaseRegistration&&invalidCredential){
-        const email=d.email.trim();
-        feedback(f,'Firebase could not sign in with that password. Reset your Firebase password, then return here to finish signing up.',true);
-        const reset=document.createElement('button');
-        reset.type='button';
-        reset.className='btn secondary';
-        reset.textContent='Send password reset email';
-        reset.onclick=async()=>{
-          reset.disabled=true;
-          try{
-            const sdk=await import('./firebase-login.js?v=3');
-            const result=await sdk.login('reset',email);
-            feedback(f,result.message+' After resetting it, submit this form again.');
-          }catch(error){feedback(f,error.message,true)}
-          finally{reset.disabled=false}
-        };
-        f.querySelector('[data-backend-message]').append(document.createElement('br'),reset);
-      }else{
-        feedback(f,err.message,true);
-      }
-    }finally{if(submit)submit.disabled=false}}
+      setAuthBusy(form,true);
+      showAuthMessage('Creating your account…');
+      try{
+        const sdk=await firebaseSdk();
+        const idToken=method==='google'?await sdk.signInGoogle():await sdk.signUp(form.elements.email.value.trim(),form.elements.password.value);
+        await ensureAuthSession();
+        finishAuth(await post('/auth/register',{idToken,role:'student',fullName,phone,consent:form.elements.consent.checked}));
+      }catch(error){showAuthMessage(authError(error),true)}
+      finally{setAuthBusy(form,false)}
+    }
+    form.onsubmit=event=>{event.preventDefault();register('password')};
+    $('#googleSignup').onclick=()=>register('google');
   }
   const menuByRole={student:['Overview','My Courses','Schedule','Tests','Assignments','Learner Chat','Pay & Invoices','Certificates','Ask AI','Profile'],trainer:['Overview','My Batches','Schedule','Assignments','Tests & Questions','Learner Chat','Professional Support','Help & Support'],professional:['Overview','Work Support','Mentor Sessions','My Bookings'],employee_support:['Overview','Support Tickets','Mentor Slots','My Bookings'],admin:['Overview','Profile','Students','Admissions','Courses','Batches','Tests & Questions','Support Tickets','Learner Chat','Professional Support','Billing','Placements','Branches','Users','Reports','Audit Logs','Backups']};
   const pageByMenu={Overview:'/admin/dashboard',Students:'/admin/students',Admissions:'/admin/admissions',Courses:'/admin/courses',Batches:'/admin/batches','Support Tickets':'/admin/support-tickets',Billing:'/admin/invoices',Placements:'/admin/placements/applications',Branches:'/admin/branches',Users:'/admin/users',Reports:'/admin/reports/summary','Audit Logs':'/admin/audit-logs',Backups:'/admin/backups','My Batches':'/trainer/batches',Schedule:'/trainer/batches','My Courses':'/student/courses','Upcoming Classes':'/student/classes/upcoming',Assignments:'/student/assignments',Attendance:'/student/attendance','Placement Profile':'/student/placement-profile',Applications:'/student/applications','Pay & Invoices':'/student/invoices',Certificates:'/student/certificates','Course Feedback':'/student/feedback','Learner Chat':'/student/discussions','Refer a Friend':'/student/referrals','Mentor Slots':'/employee-support/mentors','My Bookings':'/employee-support/bookings','Work Support':'/professional/work-support','Mentor Sessions':'/professional/mentors','Help & Support':'/trainer/help-tickets','Professional Support':user?.role==='trainer'?'/trainer/work-support':'/admin/work-support',Tests:'/student/tests','Ask AI':'/student/ai','Profile':'/student/profile','Resumes':'/student/resumes',Notifications:'/auth/notifications','Tests & Questions':user?.role==='trainer'?'/trainer/assessments':'/admin/assessments'};
@@ -212,7 +209,7 @@
           trainingMode=false;
           trainingWorkspace?.clear();
           trainingWorkspace=null;
-          if(!demoMode)history.pushState(null,'','/admin/overview');
+          history.pushState(null,'','/admin/overview');
           go('dashboard');
           const menu=$('#dashSide');
           if(menu){
@@ -227,7 +224,7 @@
     if(user.role==='admin'){
       const slug=Object.keys(adminSections).find(key=>adminSections[key]===section);
       const url=slug&&'/admin/'+slug;
-      if(!demoMode&&url&&url!==location.pathname+location.search)history.pushState(null,'',url);
+      if(url&&url!==location.pathname+location.search)history.pushState(null,'',url);
     }
     document.body.classList.remove('training-app');document.body.classList.toggle('student-app',['student','admin'].includes(user.role));if(user.role==='admin')$('#page-dashboard')?.setAttribute('data-portal-theme',localStorage.getItem('madman-admin-theme')||'light');const title=$('#dashTitle'),sub=$('#dashSubtitle'),side=$('#dashSide'),content=$('#dashContent');if(!content)return;if(currentPortalSection!==section)window.scrollTo({top:0,behavior:'instant'});currentPortalSection=section;
     if(title)title.textContent=section==='Overview'?(user.role==='student'?'Home':portalName()+' Overview'):section;if(sub)sub.textContent=`Welcome, ${user.fullName||user.email}`;
@@ -397,26 +394,26 @@ if(user.role==='admin'&&s==='Batches'){const [d,o,requests]=await Promise.all([g
       if(['studentPlacementForm','studentProfileForm','studentProfileSave','studentProfileItemSave'].includes(id))await put(route,body);else if(id==='studentProfileItemAdd'||id==='studentAiMessage'){const response=await post(route,body);if(id==='studentAiMessage'){f.reset()}else feedback(f,'Saved to your profile.')} else {const result=await post(route,body);if(result.message)feedback(f,result.message)}if(!f.querySelector('[data-backend-message]')?.textContent)feedback(f,'Saved successfully.');if(id==='trainerSchedule'||id==='trainerAttendance')renderPortal('Schedule');else if(id==='trainerAssignment'||id==='studentAssignmentSubmission')renderPortal('Assignments');else if(id==='adminJob')renderPortal('Placements');else if(id==='mentorBooking'||id==='professionalBooking')renderPortal('My Bookings');else if(id==='adminBatch'||id==='adminEnrollment')renderPortal('Batches');else if(id==='trainerBatchRequest')renderPortal('My Batches');else if(id==='trainerHelp')renderPortal('Help & Support');else if(id==='professionalWorkRequest')renderPortal('Work Support');else if(['studentProfileSave','studentProfileItemAdd','studentProfileItemSave'].includes(id))renderPortal('Profile');else if(id==='studentAiMessage')renderPortal('Ask AI');else if(['adminLearnerReply','trainerLearnerReply'].includes(id))renderPortal('Learner Chat');else if(['adminProfessionalReply','trainerProfessionalReply'].includes(id))renderPortal('Professional Support');else renderPortal(sectionFromId(id))}catch(err){toastMsg(err.message)}return}
   },true);
   function sectionFromId(id){return ({studentClassRequestForm:'Upcoming Classes',studentPlacementForm:'Placement Profile',studentFeedbackForm:'Course Feedback',studentProfileForm:'Overview',studentReferralForm:'Refer a Friend',portalReferral:'Refer a Friend',studentChatForm:'Learner Chat',portalLearnerChat:'Learner Chat',portalChatReply:'Learner Chat',portalSupportChatReply:'Learner Chat'})[id]||'Overview'}
-  window.MadmanPortal={render:renderPortal,setStatus:async(id,status)=>{try{await request(`/admin/users/${id}/status`,{method:'PATCH',body:JSON.stringify({status})});renderPortal('Users')}catch(e){toastMsg(e.message)}},pdf:path=>demoMode?toastMsg('File downloads are unavailable in the demo.'):window.open(API+path,'_blank','noopener'),approve:async id=>{try{const d=await post(`/admin/admissions/${id}/approve`,{});window.modal('Application approved',d.developmentInvitationUrl?`<p>Share this private, one-time student invitation link:</p><p><a href="${esc(d.developmentInvitationUrl)}">${esc(d.developmentInvitationUrl)}</a></p>`:'<p>The student account was created. If email is configured, an invitation will be delivered to the applicant.</p>');renderPortal('Admissions')}catch(e){toastMsg(e.message)}},pay:async invoiceId=>{try{const d=await post('/payments/orders',{invoiceId});if(!window.Razorpay){const s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';s.onload=()=>window.MadmanPortal.pay(invoiceId);document.head.append(s);return}const checkout=new Razorpay({key:d.keyId,amount:d.amount,currency:d.currency,name:'MADMAN AI TECHNOLOGIES',description:'Invoice payment',order_id:d.orderId,handler:async p=>{await post('/payments/verify',p);toastMsg('Payment verified.');renderPortal('Pay & Invoices')},modal:{ondismiss:()=>toastMsg('Payment was not completed.')},prefill:{name:user.fullName,email:user.email}});checkout.open()}catch(e){toastMsg(e.message)}}};function isAdminTrainingUrl(){
+  window.MadmanPortal={render:renderPortal,setStatus:async(id,status)=>{try{await request(`/admin/users/${id}/status`,{method:'PATCH',body:JSON.stringify({status})});renderPortal('Users')}catch(e){toastMsg(e.message)}},pdf:path=>window.open(API+path,'_blank','noopener'),approve:async id=>{try{const d=await post(`/admin/admissions/${id}/approve`,{});window.modal('Application approved',d.developmentInvitationUrl?`<p>Share this private, one-time student invitation link:</p><p><a href="${esc(d.developmentInvitationUrl)}">${esc(d.developmentInvitationUrl)}</a></p>`:'<p>The student account was created. If email is configured, an invitation will be delivered to the applicant.</p>');renderPortal('Admissions')}catch(e){toastMsg(e.message)}},pay:async invoiceId=>{try{const d=await post('/payments/orders',{invoiceId});if(!window.Razorpay){const s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';s.onload=()=>window.MadmanPortal.pay(invoiceId);document.head.append(s);return}const checkout=new Razorpay({key:d.keyId,amount:d.amount,currency:d.currency,name:'MADMAN AI TECHNOLOGIES',description:'Invoice payment',order_id:d.orderId,handler:async p=>{await post('/payments/verify',p);toastMsg('Payment verified.');renderPortal('Pay & Invoices')},modal:{ondismiss:()=>toastMsg('Payment was not completed.')},prefill:{name:user.fullName,email:user.email}});checkout.open()}catch(e){toastMsg(e.message)}}};function isAdminTrainingUrl(){
     return location.pathname==='/admin/overview'&&new URLSearchParams(location.search).get('workspace')==='training';
   }
   window.openTrainingWorkspace=()=>{
     if(!user||!['admin','trainer'].includes(user.role))return;
-    if(!demoMode&&user.role==='admin'&&!isAdminTrainingUrl())history.pushState(null,'','/admin/overview?workspace=training');
+    if(user.role==='admin'&&!isAdminTrainingUrl())history.pushState(null,'','/admin/overview?workspace=training');
     trainingMode=true;
     trainingWorkspace?.clear();
     trainingWorkspace=null;
     renderPortal('Overview');
   };window.loginModal=()=>openAuth();window.renderDashboard=()=>{
     if(!user)return openAuth();
-    if(user.role==='admin'&&!demoMode)trainingMode=isAdminTrainingUrl();
+    if(user.role==='admin')trainingMode=isAdminTrainingUrl();
     return renderPortal(user.role==='admin'?(adminSectionFromUrl()||'Overview'):'Overview');
   };
   window.addEventListener('popstate',()=>{if(user?.role==='admin'&&adminSectionFromUrl()){
     trainingWorkspace?.clear();
     trainingWorkspace=null;
     go('dashboard');
-  }else if(location.pathname==='/admin-access')location.reload()});window.showDash=s=>user?renderPortal(s):openAuth();window.logout=async()=>{if(demoMode){const response=await fetch('/api/v1/demo/'+accessRole+'/logout',{method:'DELETE'});if(response.ok)location.assign('/'+accessRole+'-access');else toastMsg('Could not sign out of the demo.');return;}try{await post('/auth/logout',{});csrf=(await get('/auth/csrf')).csrfToken}catch(error){toastMsg(error.message);return}trainingWorkspace?.clear();trainingWorkspace=null;trainingUserId='';trainingMode=true;document.body.classList.remove('student-app','training-app');const signedOutRole=user?.role;clearInterval(window.__madmanTestTimer);activeTestAttempt='';studentTheme='Light';++renderGeneration;user=null;activeRole=null;window.currentRole=null;if(signedOutRole==='admin'||signedOutRole==='student'||signedOutRole==='trainer'){location.assign('/'+signedOutRole+'-access');return}go('home');$('#loginBtn').textContent='Login';$('#signupBtn').hidden=false;$('#headerSignout').hidden=true;toastMsg('Signed out.')};
+  }else if(location.pathname==='/admin-access')location.reload()});window.showDash=s=>user?renderPortal(s):openAuth();window.logout=async()=>{try{await post('/auth/logout',{});csrf=(await get('/auth/csrf')).csrfToken}catch(error){toastMsg(error.message);return}trainingWorkspace?.clear();trainingWorkspace=null;trainingUserId='';trainingMode=true;document.body.classList.remove('student-app','training-app');const signedOutRole=user?.role;clearInterval(window.__madmanTestTimer);activeTestAttempt='';studentTheme='Light';++renderGeneration;user=null;activeRole=null;window.currentRole=null;if(signedOutRole==='admin'||signedOutRole==='student'||signedOutRole==='trainer'){location.assign('/'+signedOutRole+'-access');return}go('home');$('#loginBtn').textContent='Login';$('#signupBtn').hidden=false;$('#headerSignout').hidden=true;toastMsg('Signed out.')};
   window.MadmanPortal.api={get,post,put};
   window.MadmanPortal.showTest=id=>{activeTestAttempt=id;renderPortal('Tests')};
   document.addEventListener('click',event=>{if(!event.target.closest('[data-admin-theme-toggle]'))return;const root=$('#page-dashboard');const theme=root.dataset.portalTheme==='dark'?'light':'dark';root.dataset.portalTheme=theme;localStorage.setItem('madman-admin-theme',theme)});
@@ -452,7 +449,29 @@ if(user.role==='admin'&&s==='Batches'){const [d,o,requests]=await Promise.all([g
     finally{button.disabled=false}
   });
   document.addEventListener('change',async event=>{const field=event.target;if(!field.matches('[data-test-answer],[data-test-review]'))return;const id=field.dataset.testAnswer||field.dataset.testReview,answer=field.matches('[data-test-answer]')?field.value:(field.closest('article')?.querySelector('[data-test-answer]')?.value||''),markedForReview=field.matches('[data-test-review]')?field.checked:Boolean(field.closest('article')?.querySelector('[data-test-review]')?.checked);try{await put(`/student/tests/attempts/${encodeURIComponent(activeTestAttempt)}/answers/${encodeURIComponent(id)}`,{answer,markedForReview})}catch(error){toastMsg(error.message)}});
-document.addEventListener('change',async event=>{const field=event.target;try{if(field.matches('[data-ticket-status]')){const root=field.dataset.roleEndpoint==='admin'?'/admin':'/employee-support';await request(`${root}/support-tickets/${encodeURIComponent(field.dataset.id)}`,{method:'PATCH',body:JSON.stringify({status:field.value})});toastMsg('Ticket status saved.');renderPortal('Support Tickets')}else if(field.matches('[data-class-request-status]')){await request(`/admin/class-requests/${encodeURIComponent(field.dataset.id)}`,{method:'PATCH',body:JSON.stringify({status:field.value})});toastMsg('Class request status saved.');renderPortal('Batches')}else if(field.matches('[data-placement-status]')){await request(`/admin/placements/applications/${encodeURIComponent(field.dataset.id)}`,{method:'PATCH',body:JSON.stringify({status:field.value})});toastMsg('Application status saved.');renderPortal('Placements')}else if(field.matches('[data-enquiry-status]')){await request(`/admin/enquiries/${field.dataset.kind}/${encodeURIComponent(field.dataset.id)}/status`,{method:'PATCH',body:JSON.stringify({status:field.value})});toastMsg('Enquiry status saved.');renderPortal('Admissions')}}catch(error){toastMsg(error.message)}});  async function boot(){try{if(demoMode){const d=await get('/auth/me');user=d.user;csrf=d.csrfToken;if(!user||user.role!==accessRole)throw new Error('Demo sign-in required.');document.body.classList.add('demo-portal-active');openPortal();return;}const branches=await get('/public/branches');$$('[data-support-branches]').forEach(select=>{select.innerHTML='<option value="">Select training centre</option>'+branches.items.map(b=>`<option value="${esc(b.id)}">${esc(b.branchName)} — ${esc(b.city)}</option>`).join('')});const d=await get('/auth/me');firebaseRegistration=d.registrationProvider==='firebase';localTrainerDemo=d.localTrainerDemo===true;csrf=d.csrfToken;user=d.user;if(adminAccess){$('#signupBtn').hidden=true;if(user?.role==='admin')openPortal();else openAuth();return}if(staffAccess)openAuth();if(accessRole){if(accessRole==='student'&&new URLSearchParams(location.search).get('mode')==='signup')openRegistration();else openAuth();if(accessRole==='trainer')$('#signupBtn').hidden=true;}if(user){$('#loginBtn').textContent='My Account';$('#signupBtn').hidden=true;$('#headerSignout').hidden=false;window.currentRole=portalName()}else{$('#loginBtn').textContent='Login';$('#signupBtn').hidden=accessRole==='trainer';$('#headerSignout').hidden=true;}if(location.pathname==='/verify-email'&&new URLSearchParams(location.search).has('token')){const token=new URLSearchParams(location.search).get('token');const r=await post('/auth/verify-email',{token});window.modal('Email verified',`<p>${esc(r.message)}</p><button class="btn" data-ui-action="login">Sign in</button>`)}if(location.pathname==='/reset-password'){const params=new URLSearchParams(location.search),invite=params.get('invite'),token=params.get('token');window.modal(invite?'Activate your account':'Choose a new password',`<form id="resetPassword">${invite?'<div class="field"><label>Full name</label><input name="fullName" required></div>':''}<div class="field"><label>New password (14 characters minimum)</label><input name="password" type="password" minlength="14" required></div><button class="btn">${invite?'Activate account':'Update password'}</button><p data-backend-message></p></form>`);$('#resetPassword').onsubmit=async e=>{e.preventDefault();try{const body=Object.fromEntries(new FormData(e.currentTarget));const r=invite?await post('/auth/complete-invitation',{...body,token:invite}):await post('/auth/password/reset',{...body,token});feedback(e.currentTarget,r.message)}catch(x){feedback(e.currentTarget,x.message,true)}}}}catch(e){if(demoMode){location.assign('/assets/portal-demo.html?v=4&role='+accessRole);return;}console.error('Portal initialization failed:',e)}}
+document.addEventListener('change',async event=>{const field=event.target;try{if(field.matches('[data-ticket-status]')){const root=field.dataset.roleEndpoint==='admin'?'/admin':'/employee-support';await request(`${root}/support-tickets/${encodeURIComponent(field.dataset.id)}`,{method:'PATCH',body:JSON.stringify({status:field.value})});toastMsg('Ticket status saved.');renderPortal('Support Tickets')}else if(field.matches('[data-class-request-status]')){await request(`/admin/class-requests/${encodeURIComponent(field.dataset.id)}`,{method:'PATCH',body:JSON.stringify({status:field.value})});toastMsg('Class request status saved.');renderPortal('Batches')}else if(field.matches('[data-placement-status]')){await request(`/admin/placements/applications/${encodeURIComponent(field.dataset.id)}`,{method:'PATCH',body:JSON.stringify({status:field.value})});toastMsg('Application status saved.');renderPortal('Placements')}else if(field.matches('[data-enquiry-status]')){await request(`/admin/enquiries/${field.dataset.kind}/${encodeURIComponent(field.dataset.id)}/status`,{method:'PATCH',body:JSON.stringify({status:field.value})});toastMsg('Enquiry status saved.');renderPortal('Admissions')}}catch(error){toastMsg(error.message)}});  async function boot(){
+    get('/public/branches').then(branches=>{
+      $$('[data-support-branches]').forEach(select=>{
+        select.innerHTML='<option value="">Select training centre</option>'+branches.items.map(b=>`<option value="${esc(b.id)}">${esc(b.branchName)} — ${esc(b.city)}</option>`).join('');
+      });
+    }).catch(error=>console.error('Training centres unavailable:',error));
+    try{user=(await get('/auth/me')).user}
+    catch(error){console.error('Session initialization failed:',error)}
+    if(accessRole){
+      if(user?.role===accessRole){openPortal();return}
+      if(accessRole==='student'&&new URLSearchParams(location.search).get('mode')==='signup')openRegistration();
+      else openAuth();
+      $('#signupBtn').hidden=accessRole==='trainer';
+      return;
+    }
+    if(user){
+      $('#loginBtn').textContent='My Account';
+      $('#signupBtn').hidden=true;
+      $('#headerSignout').hidden=false;
+      window.currentRole=portalName();
+    }
+    if(location.pathname==='/verify-email'||location.pathname==='/reset-password')location.replace('/student-access');
+  }
   document.addEventListener('click',async event=>{const button=event.target.closest('[data-resend-invite]');if(!button)return;button.disabled=true;try{const result=await post('/admin/users/'+encodeURIComponent(button.dataset.resendInvite)+'/resend-invitation',{});toastMsg(result.delivered?'Invitation sent.':'Email delivery failed. Check SMTP settings.')}catch(error){toastMsg(error.message)}finally{button.disabled=false}});
   document.addEventListener('click',event=>{
     const button=event.target.closest('[data-ui-action]');if(!button)return;
