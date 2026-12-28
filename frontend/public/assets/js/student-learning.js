@@ -49,9 +49,16 @@ window.MadmanLearning=(()=>{
    if(/\.(mp4|webm|ogg)$/i.test(u.pathname))return `<video class="learn-video" controls preload="metadata" src="${esc(url)}"></video>`;
    return `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open recording ↗</a></p>`;
  }
- function courses(items){
+ function availableCourses(items, enrolled){
+   const enrolledIds=new Set(enrolled.map(course=>course.id));
+   const available=items.filter(course=>!enrolledIds.has(course.id));
+   return `<section aria-labelledby="available-courses-title"><header class="learn-heading"><div><h3 id="available-courses-title">Available Courses</h3><p>Explore published courses and contact admissions to enroll.</p></div><small>${available.length} courses</small></header>
+     <div class="learn-grid">${available.map(course=>`<article class="learn-card"><div class="learn-cover">${icon(course.name)}</div><div class="learn-card-body"><small>${esc(course.category||'Training')} · ${esc(course.level||'All levels')}</small><h3>${esc(course.name)}</h3><small>${esc(course.duration||'Self paced')} · ${esc(course.moduleCount||0)} modules</small><p>${esc(course.description)}</p><p>${course.feeMinor==null?'Contact for fees':esc(new Intl.NumberFormat('en-IN',{style:'currency',currency:course.currency||'INR'}).format(course.feeMinor/100))}</p><a class="learn-button" href="mailto:chowdary.madhu.g@gmail.com?subject=${encodeURIComponent('Course enrollment: '+course.name)}">Enquire about enrollment</a></div></article>`).join('')}</div>
+     ${available.length?'':empty('No additional published courses are available.')}</section>`;
+ }
+ function courses(items, catalogue=[]){
    const c=items.find(x=>x.id===s.course);
-   if(!c){s.course='';s.lesson='';return `<div class="learn-workspace"><header class="learn-heading"><h2>Courses</h2></header><div class="learn-grid">${items.map(c=>`<article class="learn-card"><div class="learn-cover">${icon(c.name)}</div><div class="learn-card-body"><h3>${esc(c.name)}</h3><small>${new Set(c.modules.map(m=>m.id)).size} modules · ${esc(c.duration||'Self paced')}</small><p>${pct(c.progressPercent)}% complete</p>${bar(c.progressPercent)}${btn('course',c.id,'Open course →')}</div></article>`).join('')}</div>${items.length?'':empty('No courses available yet.')}</div>`}
+   if(!c){s.course='';s.lesson='';return `<div class="learn-workspace"><section aria-labelledby="enrolled-courses-title"><header class="learn-heading"><h3 id="enrolled-courses-title">My Courses</h3><small>${items.length} enrolled</small></header><div class="learn-grid">${items.map(c=>`<article class="learn-card"><div class="learn-cover">${icon(c.name)}</div><div class="learn-card-body"><h3>${esc(c.name)}</h3><small>${new Set(c.modules.map(m=>m.id)).size} modules · ${esc(c.duration||'Self paced')}</small><p>${pct(c.progressPercent)}% complete</p>${bar(c.progressPercent)}${btn('course',c.id,'Open course →')}</div></article>`).join('')}</div>${items.length?'':empty('You have no enrolled courses yet. Explore the available courses below.')}</section>${availableCourses(catalogue,items)}</div>`}
    const lessons=c.modules.filter(m=>m.lessonId),l=lessons.find(m=>m.lessonId===s.lesson)||lessons.find(m=>!m.completedAt)||lessons[0];if(l)s.lesson=l.lessonId;
    const recording=l?.materials?.find(m=>m.type==='video'),modules=group(c.modules,m=>m.id);
    return `<div class="learn-workspace">${btn('courses-back','','‹ All courses','learn-link')}<header class="learn-heading"><h2>${esc(c.name)}</h2><small>${pct(c.progressPercent)}% complete</small></header>

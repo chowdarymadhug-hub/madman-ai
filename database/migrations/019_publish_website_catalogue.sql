@@ -1,0 +1,11 @@
+-- Publish the institute's existing website catalogue without modifying existing course records.
+INSERT OR IGNORE INTO course_categories(name) VALUES ('Cloud'), ('Data Engineering'), ('Programming');
+INSERT OR IGNORE INTO courses(id, slug, name, category_id, level, duration, short_description, skills_json, status)
+VALUES
+  ('COURSE-AWS-DATA-ENGINEERING', 'aws-data-engineering', 'AWS Data Engineering', (SELECT id FROM course_categories WHERE name='Cloud'), 'Intermediate', '8 weeks', 'S3, Glue, Lambda, IAM concepts and cloud data pipelines.', '["AWS", "S3", "Glue", "Lambda"]', 'Published'),
+  ('COURSE-AZURE-DATA-ENGINEERING', 'azure-data-engineering', 'Azure Data Engineering', (SELECT id FROM course_categories WHERE name='Cloud'), 'Intermediate', '8–10 weeks', 'Azure Data Factory, ADLS Gen2, Databricks, Synapse and PySpark.', '["ADF", "ADLS", "Databricks", "Synapse", "PySpark"]', 'Published'),
+  ('COURSE-APACHE-AIRFLOW', 'apache-airflow', 'Apache Airflow', (SELECT id FROM course_categories WHERE name='Data Engineering'), 'Intermediate', '4–6 weeks', 'DAGs, operators, scheduling, dependencies, monitoring and production patterns.', '["Airflow", "DAG", "Orchestration"]', 'Published'),
+  ('COURSE-DATABRICKS-PYSPARK', 'databricks-pyspark', 'Databricks & PySpark', (SELECT id FROM course_categories WHERE name='Data Engineering'), 'Advanced', '8 weeks', 'Spark architecture, notebooks, transformations and lakehouse patterns.', '["Databricks", "Spark", "PySpark"]', 'Published'),
+  ('COURSE-SNOWFLAKE-DATA-ENGINEERING', 'snowflake-data-engineering', 'Snowflake Data Engineering', (SELECT id FROM course_categories WHERE name='Data Engineering'), 'Beginner', '8–10 weeks', 'SQL, warehouses, stages, streams, tasks, stored procedures and data pipeline projects.', '["Snowflake", "SQL", "ETL", "Data warehouse"]', 'Published'),
+  ('COURSE-PYTHON-PROGRAMMING', 'python-programming', 'Python Programming', (SELECT id FROM course_categories WHERE name='Programming'), 'Beginner', '6–8 weeks', 'Python fundamentals, OOP, APIs, scripting and practical automation.', '["Python", "API", "Programming"]', 'Published'),
+  ('COURSE-SQL-DATABASE', 'sql-database', 'SQL & Database', (SELECT id FROM course_categories WHERE name='Programming'), 'Beginner', '4–6 weeks', 'SQL fundamentals, joins, CTEs, window functions and query tuning.', '["SQL", "Database"]', 'Published');
