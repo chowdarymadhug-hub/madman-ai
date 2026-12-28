@@ -43,7 +43,7 @@ class FirebaseLoginTest {
     @BeforeEach
     void setup() {
         db.execute("CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT,expired INTEGER)");
-        db.execute("CREATE TABLE IF NOT EXISTS users(id TEXT,email TEXT,full_name TEXT,phone TEXT,branch_id TEXT,is_owner_admin INTEGER NOT NULL DEFAULT 0,status TEXT,email_verified_at TEXT,last_login_at TEXT)");
+        db.execute("CREATE TABLE IF NOT EXISTS users(id TEXT,email TEXT,full_name TEXT,phone TEXT,branch_id TEXT,is_owner_admin INTEGER NOT NULL DEFAULT 0,status TEXT,email_verified_at TEXT,last_login_at TEXT,firebase_uid TEXT UNIQUE)");
         db.execute("CREATE TABLE IF NOT EXISTS roles(id INTEGER,code TEXT,label TEXT)");
         db.execute("CREATE TABLE IF NOT EXISTS user_roles(user_id TEXT,role_id INTEGER)");
         db.execute("CREATE TABLE IF NOT EXISTS trainers(id TEXT,user_id TEXT UNIQUE,active INTEGER)");
@@ -55,9 +55,9 @@ class FirebaseLoginTest {
             db.execute("DELETE FROM " + table);
         db.update("INSERT INTO sessions VALUES('original','{\"csrfToken\":\"test-csrf\"}',?)", System.currentTimeMillis()+60000);
         db.update("INSERT INTO roles VALUES(1,'student','Student'),(2,'trainer','Trainer'),(3,'admin','Admin')");
-        db.update("INSERT INTO users VALUES('student-id','learner@example.com','Learner',NULL,NULL,0,'Active','verified',NULL)");
+        db.update("INSERT INTO users VALUES('student-id','learner@example.com','Learner',NULL,NULL,0,'Active','verified',NULL,NULL)");
         db.update("INSERT INTO user_roles VALUES('student-id',1)");
-        when(tokens.verify("test-token")).thenReturn(Optional.of(new FirebaseTokens.Identity("firebase-uid", "learner@example.com")));
+        when(tokens.verify("test-token")).thenReturn(Optional.of(new FirebaseTokens.Identity("firebase-uid", "learner@example.com", true)));
     }
 
     @Test
@@ -97,19 +97,33 @@ class FirebaseLoginTest {
     }
 
     @Test
-    void registersVerifiedStudentsWithoutLocalPasswordsAndRejectsAdminSelfSignup() throws Exception {
+    void registersStudentsWithoutEmailVerificationAndRejectsAdminSelfSignup() throws Exception {
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS test_users_email ON users(email)");
         db.execute("CREATE TABLE IF NOT EXISTS notification_preferences(user_id TEXT,email_enabled INTEGER,whatsapp_enabled INTEGER)");
         db.execute("CREATE TABLE IF NOT EXISTS students(id TEXT,user_id TEXT,branch_id TEXT)");
         when(tokens.verify("registration-token")).thenReturn(Optional.of(
-                new FirebaseTokens.Identity("new-uid", "new-student@example.com")));
+                new FirebaseTokens.Identity("new-uid", "new-student@example.com", false)));
         mvc.perform(registration("admin")).andExpect(status().isBadRequest());
         mvc.perform(registration("student")).andExpect(status().isCreated());
         mvc.perform(registration("student")).andExpect(status().isConflict());
         assertThat(db.queryForObject("""
                 SELECT count(*) FROM students s JOIN users u ON s.user_id=u.id
-                WHERE u.email='new-student@example.com' AND s.branch_id IS NULL
+                WHERE u.email='new-student@example.com' AND s.branch_id IS NULL AND u.firebase_uid='new-uid' AND u.email_verified_at IS NULL
                 """, Integer.class)).isEqualTo(1);
+        when(tokens.verify("wrong-student-uid")).thenReturn(Optional.of(
+                new FirebaseTokens.Identity("different-uid", "new-student@example.com", true)));
+        mvc.perform(request("student","wrong-student-uid")).andExpect(status().isForbidden());
+        mvc.perform(request("student","registration-token")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.email").value("new-student@example.com"));
+    }
+
+    @Test
+    void unverifiedIdentityCannotCaptureAnExistingStudentAccount() throws Exception {
+        when(tokens.verify("unverified-token")).thenReturn(Optional.of(
+                new FirebaseTokens.Identity("different-uid", "learner@example.com", false)));
+        mvc.perform(request("student","unverified-token")).andExpect(status().isForbidden());
+        assertThat(db.queryForObject("SELECT firebase_uid FROM users WHERE id='student-id'", String.class)).isNull();
+        mvc.perform(request("student")).andExpect(status().isOk());
     }
 
     @Test
@@ -120,17 +134,17 @@ class FirebaseLoginTest {
         db.execute("CREATE TABLE IF NOT EXISTS branches(id TEXT,status TEXT)");
         db.update("INSERT INTO branches VALUES('demo-branch','Active')");
         when(tokens.verify("demo-student-token")).thenReturn(Optional.of(
-                new FirebaseTokens.Identity("demo-student-uid", "student@demo.test")));
+                new FirebaseTokens.Identity("demo-student-uid", "student@demo.test", true)));
         when(tokens.verify("other-trainer-token")).thenReturn(Optional.of(
-                new FirebaseTokens.Identity("other-trainer-uid", "trainer@demo.test")));
+                new FirebaseTokens.Identity("other-trainer-uid", "trainer@demo.test", true)));
         when(tokens.verify("wrong-owner-token")).thenReturn(Optional.of(
-                new FirebaseTokens.Identity("wrong-uid", FirebaseLogin.TRAINER_EMAIL)));
+                new FirebaseTokens.Identity("wrong-uid", FirebaseLogin.TRAINER_EMAIL, true)));
         when(tokens.verify("owner-token")).thenReturn(Optional.of(
-                new FirebaseTokens.Identity("EWpojs0jvle4mc4r2OOpqvQCeoP2", FirebaseLogin.TRAINER_EMAIL)));
+                new FirebaseTokens.Identity("EWpojs0jvle4mc4r2OOpqvQCeoP2", FirebaseLogin.TRAINER_EMAIL, true)));
         mvc.perform(registration("student","demo-student-token","")).andExpect(status().isCreated());
         mvc.perform(registration("trainer","other-trainer-token","demo-branch")).andExpect(status().isBadRequest());
         mvc.perform(request("trainer","wrong-owner-token")).andExpect(status().isForbidden());
-        db.update("INSERT INTO users VALUES('owner',?,'Owner',NULL,NULL,1,'Active','verified',NULL)",FirebaseLogin.TRAINER_EMAIL);
+        db.update("INSERT INTO users VALUES('owner',?,'Owner',NULL,NULL,1,'Active','verified',NULL,NULL)",FirebaseLogin.TRAINER_EMAIL);
         db.update("INSERT INTO user_roles VALUES('owner',3)");
         mvc.perform(request("admin","owner-token")).andExpect(status().isForbidden());
         mvc.perform(request("trainer","owner-token")).andExpect(status().isOk())

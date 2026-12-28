@@ -22,7 +22,7 @@ class FirebaseTokens {
         decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer("https://securetoken.google.com/" + PROJECT));
     }
 
-    record Identity(String uid, String email) {}
+    record Identity(String uid, String email, boolean emailVerified) {}
 
     Optional<Identity> verify(String token) {
         if (token == null || token.length() > 8192) return Optional.empty();
@@ -38,12 +38,11 @@ class FirebaseTokens {
                     || !(jwt.getClaims().get("auth_time") instanceof Number authTime)
                     || authTime.longValue() > now.getEpochSecond()
                     || authTime.longValue() < now.getEpochSecond() - 600
-                    || !Boolean.TRUE.equals(jwt.getClaims().get("email_verified"))
                     || !(jwt.getClaims().get("email") instanceof String email) || email.isBlank()
                     || !(jwt.getClaims().get("firebase") instanceof Map<?, ?> firebase)
                     || !(firebase.get("sign_in_provider") instanceof String provider)
                     || !Set.of("password", "google.com").contains(provider)) return Optional.empty();
-            return Optional.of(new Identity(uid, email));
+            return Optional.of(new Identity(uid, email, Boolean.TRUE.equals(jwt.getClaims().get("email_verified"))));
         } catch (JwtException | IllegalArgumentException error) {
             return Optional.empty();
         }

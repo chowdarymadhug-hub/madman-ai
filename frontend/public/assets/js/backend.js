@@ -32,7 +32,7 @@
           throw new Error('Trainer access is restricted to the designated Google account.');
       }
       const message=path==='/auth/login/firebase'&&location.pathname==='/student-access'&&data?.error?.code==='PORTAL_REQUIRED'
-        ? 'If you just verified your email, select Sign up for an account and submit the form again with the same email and password. If you already completed sign-up, contact the institute.'
+        ? 'Sign up for a student account first, or sign in with the Firebase account you used to register.'
         : data?.error?.message||`Request failed (${res.status})`;
       throw new Error(message);
     }
@@ -70,7 +70,7 @@
     const html=`<div class="auth-layout"><section class="auth-panel"><span class="auth-eyebrow">ACCOUNT ACCESS</span><img class="auth-logo" src="/assets/images/madman-ai-logo-transparent.png" alt="Madman AI Technologies"><h2>${accessRole?accessName+" sign in":"Sign in"}</h2>${accessRole==="trainer"||accessRole==="student"?`<p><a href="/assets/course-video.html#${accessRole==="trainer"?"trainer":"courses"}">Preview course videos</a></p>`:""}<p class="muted">Use your email or Google account.</p><div id="authEmailPanel"><div class="field"><label>Email</label><input id="authEmail" type="email" autocomplete="username"></div><div class="field"><label>Password</label><input id="authPassword" type="password" autocomplete="current-password"></div><button class="btn auth-wide" id="authSubmit">Sign in with email</button><button class="btn secondary auth-wide" id="authForgot">Forgot password?</button></div><button type="button" class="btn secondary auth-wide" id="googleLogin">Continue with Google</button><p id="authMessage" class="muted" aria-live="polite"></p>${['student','trainer','admin'].includes(accessRole)?`<details class="demo-access"><summary>Try the ${accessName} demo</summary><p>Email <code>${accessRole}@demo.test</code><br>Password <code>MadmanDemo!2026</code></p><a class="btn secondary" href="/assets/portal-demo.html?v=4&role=${accessRole}">Open demo sign-in</a></details>`:''}<div class="auth-alternatives"><button class="linkbtn" id="authRegister">Sign up for an account</button></div></section><aside class="auth-story"><div><span class="eyebrow">MADMAN AI TECHNOLOGIES</span><h2>Turn consistent practice into career momentum.</h2><p>Access your courses, assignments, tests, jobs, and company questions in one place.</p></div></aside></div>`;
     showAccountForm(accessRole?accessName+' Login':'Login / Signup',html);$('#modalRoot .modal')?.classList.add('auth-modal');
     const setMsg=(s,error=false)=>{const m=$('#authMessage');if(m){m.textContent=s;m.classList.toggle('auth-error',error)}};
-    const firebase = import('./firebase-login.js?v=2').catch(()=>null);
+    const firebase = import('./firebase-login.js?v=3').catch(()=>null);
     async function sdk(){
       const module=await firebase;
       if(!module)throw new Error('Firebase unavailable. Use portal email sign-in.');
@@ -121,7 +121,7 @@
           }
         }
         if(result?.message)return setMsg(result.message);
-        if(firebaseRegistration&&!result?.idToken)throw new Error('Use a verified Firebase account to sign in.');
+        if(firebaseRegistration&&!result?.idToken)throw new Error('Use your Firebase account to sign in.');
         const data=result?.idToken
           ? await exchange(result.idToken)
           : await post('/auth/login',{email,password,expectedPortal:accessRole});
@@ -140,19 +140,27 @@
   }
   let firebaseRegistration=false, localTrainerDemo=false;
   async function openRegistration(){let branches=registrationBranches,courses=registrationCourses;try{const [branchResult,courseResult]=await Promise.all([get('/public/branches'),get('/public/courses')]);if(branchResult.items?.length)branches=branchResult.items;if(courseResult.items?.length)courses=courseResult.items}catch(error){console.error('Registration catalogue unavailable:',error)}
-    showAccountForm(accessRole?accessName+' Sign Up':'Create your account',`<form id="selfRegister">${accessRole?`<h2>${accessName} sign up</h2><button type="button" class="linkbtn" id="backToRoleLogin">Back to sign in</button>`:""}<input type="hidden" name="role" id="registerRole" value="${accessRole||'professional'}"><div class="field"><label>Full name</label><input name="fullName" autocomplete="name" required minlength="2"></div><div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div><div class="field"><label>Phone</label><input name="phone" type="tel" autocomplete="tel" required></div><div class="field"><label>Password (14 characters minimum)</label><input name="password" type="password" autocomplete="new-password" minlength="14" required></div><div id="registerBranch" class="field"><label>Preferred training centre</label><select name="branchId" required>${branches.map(x=>`<option value="${esc(x.id)}">${esc(x.branchName)} · ${esc(x.city)}</option>`).join('')}</select></div><div id="registerCourse" class="field"><label>Course you are applying for</label><select name="courseId">${courses.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></div><div id="registerMode" class="field"><label>Preferred learning mode</label><select name="mode"><option>Online</option><option>Offline</option><option>Flexible</option></select></div><div id="registerProfessional" class="hidden"><div class="field"><label>Job title</label><input name="jobTitle" maxlength="120"></div><div class="field"><label>Employer</label><input name="employer" maxlength="160"></div><div class="field"><label>Primary technology</label><input name="primaryTechnology" maxlength="120"></div><div class="field"><label>Support goals</label><textarea name="supportGoal" maxlength="2000"></textarea></div></div><label><input name="consent" type="checkbox" required> I agree to the privacy notice and confirm these details are mine.</label><p class="muted" id="registerHelp"></p><button class="btn">Create account</button><p data-backend-message aria-live="polite"></p></form>`);
-    const f=$('#selfRegister'),role=$('#registerRole');const update=()=>{const student=role.value==='student',accountOnly=accessRole==='student';$('#registerBranch').hidden=accountOnly;f.elements.branchId.disabled=accountOnly;f.elements.courseId.disabled=accountOnly;f.elements.mode.disabled=accountOnly;$('#registerCourse').classList.toggle('hidden',!student||accountOnly);$('#registerMode').classList.toggle('hidden',!student||accountOnly);$('#registerProfessional').classList.toggle('hidden',role.value!=='professional');$('#registerHelp').textContent=role.value==='professional'?'Verify your email to open your professional support portal.':accountOnly?'Verify your email to sign in. You can apply for a course separately.':student?'Student registration also submits a course admission application. Verify your email; the institute must approve admission before course access.':'Trainer access stays disabled until the institute reviews and approves your request.'};if(accessRole){role.value=accessRole;$('#backToRoleLogin').onclick=()=>location.assign(location.pathname)}role.onchange=update;update();f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));if(accessRole)d.role=accessRole;d.consent=f.elements.consent.checked;const submit=f.querySelector('button[type="submit"], button.btn');
+    showAccountForm(accessRole?accessName+' Sign Up':'Create your account',`<form id="selfRegister">${accessRole?`<h2>${accessName} sign up</h2><button type="button" class="linkbtn" id="backToRoleLogin">Back to sign in</button>`:""}<input type="hidden" name="role" id="registerRole" value="${accessRole||'professional'}"><div class="field"><label>Full name</label><input name="fullName" autocomplete="name" required minlength="2"></div><div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div><div class="field"><label>Phone</label><input name="phone" type="tel" autocomplete="tel" required></div><div class="field"><label>Password (8 characters minimum)</label><input name="password" type="password" autocomplete="new-password" minlength="8" required></div><div id="registerBranch" class="field"><label>Preferred training centre</label><select name="branchId" required>${branches.map(x=>`<option value="${esc(x.id)}">${esc(x.branchName)} · ${esc(x.city)}</option>`).join('')}</select></div><div id="registerCourse" class="field"><label>Course you are applying for</label><select name="courseId">${courses.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></div><div id="registerMode" class="field"><label>Preferred learning mode</label><select name="mode"><option>Online</option><option>Offline</option><option>Flexible</option></select></div><div id="registerProfessional" class="hidden"><div class="field"><label>Job title</label><input name="jobTitle" maxlength="120"></div><div class="field"><label>Employer</label><input name="employer" maxlength="160"></div><div class="field"><label>Primary technology</label><input name="primaryTechnology" maxlength="120"></div><div class="field"><label>Support goals</label><textarea name="supportGoal" maxlength="2000"></textarea></div></div><label><input name="consent" type="checkbox" required> I agree to the privacy notice and confirm these details are mine.</label><p class="muted" id="registerHelp"></p><button class="btn">Create account</button><p data-backend-message aria-live="polite"></p></form>`);
+    const f=$('#selfRegister'),role=$('#registerRole');const update=()=>{const student=role.value==='student',accountOnly=accessRole==='student';$('#registerBranch').hidden=accountOnly;f.elements.branchId.disabled=accountOnly;f.elements.courseId.disabled=accountOnly;f.elements.mode.disabled=accountOnly;$('#registerCourse').classList.toggle('hidden',!student||accountOnly);$('#registerMode').classList.toggle('hidden',!student||accountOnly);$('#registerProfessional').classList.toggle('hidden',role.value!=='professional');$('#registerHelp').textContent=role.value==='professional'?'Verify your email to open your professional support portal.':accountOnly?'Create your account and sign in immediately.':student?'Student registration also submits a course admission application. Verify your email; the institute must approve admission before course access.':'Trainer access stays disabled until the institute reviews and approves your request.'};if(accessRole){role.value=accessRole;$('#backToRoleLogin').onclick=()=>location.assign(location.pathname)}role.onchange=update;update();f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));if(accessRole)d.role=accessRole;d.consent=f.elements.consent.checked;const submit=f.querySelector('button[type="submit"], button.btn');
     if(submit?.disabled)return;
     if(submit)submit.disabled=true;
     try{
       if(firebaseRegistration){
-        const sdk=await import('./firebase-login.js?v=2');
+        const sdk=await import('./firebase-login.js?v=3');
         const result=await sdk.register(d.email.trim(),d.password);
         if(result.message){feedback(f,result.message);return}
         delete d.password;
         d.idToken=result.idToken;
       }
-      const r=await post('/auth/register',d);feedback(f,r.message);if(r.developmentVerificationUrl){const p=document.createElement('p');p.innerHTML=`<a href="${esc(r.developmentVerificationUrl)}">Open verification link</a>`;f.append(p)}}catch(err){
+      const r=await post('/auth/register',d);
+      if(firebaseRegistration&&d.role==='student'){
+        const session=await post('/auth/login/firebase',{idToken:d.idToken,expectedPortal:'student'});
+        user=session.user;
+        history.replaceState(null,'','/student-access');
+        openPortal();
+        return;
+      }
+      feedback(f,r.message);if(r.developmentVerificationUrl){const p=document.createElement('p');p.innerHTML=`<a href="${esc(r.developmentVerificationUrl)}">Open verification link</a>`;f.append(p)}}catch(err){
       const invalidCredential=['auth/invalid-credential','auth/invalid-login-credentials','auth/wrong-password'].includes(err.code);
       if(firebaseRegistration&&invalidCredential){
         const email=d.email.trim();
@@ -164,7 +172,7 @@
         reset.onclick=async()=>{
           reset.disabled=true;
           try{
-            const sdk=await import('./firebase-login.js?v=2');
+            const sdk=await import('./firebase-login.js?v=3');
             const result=await sdk.login('reset',email);
             feedback(f,result.message+' After resetting it, submit this form again.');
           }catch(error){feedback(f,error.message,true)}

@@ -90,18 +90,33 @@ class FirebaseLogin {
         return transaction.execute(status -> {
             String expected = input.path("expectedPortal").asText("");
             if (TRAINER_EMAIL.equalsIgnoreCase(identity.email())) {
-                if (!TRAINER_UID.equals(identity.uid()))
+                if (!TRAINER_UID.equals(identity.uid()) || !identity.emailVerified())
                     return error(403, "TRAINER_IDENTITY_REQUIRED", "Use the authorized Trainer Google account.");
                 if (!expected.isEmpty() && !"trainer".equals(expected))
                     return error(403, "PORTAL_MISMATCH", "Use the Trainer sign-in page.");
                 provisionTrainer(identity.email(), previous);
             }
             var user = portalUser(identity.email(), true);
-            if (user == null) return error(403, "PORTAL_REQUIRED", "Use your verified student account or the designated Trainer account.");
+            if (user == null) return error(403, "PORTAL_REQUIRED", "Use your registered student account or the designated Trainer account.");
             if (!expected.isEmpty() && !expected.equals(user.get("role")))
                 return error(403, "PORTAL_MISMATCH", "This account does not have access to the selected portal.");
+            if ("student".equals(user.get("role")) && !bindStudentIdentity(identity, user.get("id")))
+                return error(403, "PORTAL_REQUIRED", "Use the Firebase account that was used to register.");
             return completeLogin(previous,user,"firebase");
         });
+    }
+
+    private boolean bindStudentIdentity(FirebaseTokens.Identity identity, Object userId) {
+        // Existing accounts may link their Firebase UID only through a verified email.
+        // New accounts already have a UID and can sign in without email verification.
+        int updated = database.update("""
+                UPDATE users SET firebase_uid=?,
+                    email_verified_at=CASE WHEN ? THEN COALESCE(email_verified_at,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                                           ELSE email_verified_at END
+                WHERE id=? AND (firebase_uid=? OR (firebase_uid IS NULL AND email_verified_at IS NOT NULL AND ?))
+                  AND NOT EXISTS(SELECT 1 FROM users linked WHERE linked.firebase_uid=? AND linked.id<>?)
+                """, identity.uid(), identity.emailVerified(), userId, identity.uid(), identity.emailVerified(), identity.uid(), userId);
+        return updated == 1;
     }
 
     private void provisionTrainer(String email, String previous) {
@@ -162,7 +177,7 @@ class FirebaseLogin {
 
         var identity = tokens.verify(input.path("idToken").textValue()).orElse(null);
         if (identity == null)
-            return error(401, "FIREBASE_INVALID", "Verify your Firebase email before creating an account.");
+            return error(401, "FIREBASE_INVALID", "Sign in to Firebase before creating an account.");
         String role = input.path("role").asText("");
         String name = field(input, "fullName");
         String phone = field(input, "phone");
@@ -179,11 +194,11 @@ class FirebaseLogin {
             String id = UUID.randomUUID().toString();
             String branchId = branch.isEmpty() ? null : branch;
             int inserted = database.update("""
-                    INSERT INTO users(id,email,full_name,phone,status,email_verified_at,branch_id)
-                    SELECT ?,?,?,?,'Active',strftime('%Y-%m-%dT%H:%M:%fZ','now'),?
-                    WHERE NOT EXISTS(SELECT 1 FROM users WHERE email=? COLLATE NOCASE)
-                    ON CONFLICT(email) DO NOTHING
-                    """, id, identity.email(), name, phone, branchId, identity.email());
+                    INSERT INTO users(id,email,full_name,phone,status,email_verified_at,branch_id,firebase_uid)
+                    SELECT ?,?,?,?,'Active',CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END,?,?
+                    WHERE NOT EXISTS(SELECT 1 FROM users WHERE email=? COLLATE NOCASE OR firebase_uid=?)
+                    ON CONFLICT DO NOTHING
+                    """, id, identity.email(), name, phone, identity.emailVerified(), branchId, identity.uid(), identity.email(), identity.uid());
             if (inserted != 1)
                 return error(409, "EMAIL_EXISTS", "An account already uses this email. Sign in instead.");
             if (database.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code=?", id, role) != 1)
@@ -324,7 +339,7 @@ class FirebaseLogin {
                 SELECT u.id,u.email,u.full_name AS fullName,u.phone,r.code AS role,r.label AS roleLabel,
                        u.branch_id AS branchId,u.is_owner_admin AS isOwnerAdmin
                 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
-                WHERE %s AND u.status='Active' AND u.email_verified_at IS NOT NULL
+                WHERE %s AND u.status='Active' AND (u.email_verified_at IS NOT NULL OR u.firebase_uid IS NOT NULL)
                 AND (r.code<>'trainer' OR EXISTS(SELECT 1 FROM trainers t WHERE t.user_id=u.id AND t.active=1))
                 """.formatted(emailLookup ? "u.email=? COLLATE NOCASE" : "u.id=?"), identity);
         if (users.size() != 1) return null;

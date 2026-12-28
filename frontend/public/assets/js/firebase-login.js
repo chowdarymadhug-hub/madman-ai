@@ -2,7 +2,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebas
 import {
   initializeAuth, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider,
   signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  sendEmailVerification, sendPasswordResetEmail, signOut
+  sendPasswordResetEmail, signOut
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 
 const app = initializeApp({
@@ -24,10 +24,6 @@ export async function login(method, email, password) {
     const result = await (method === 'google' ? signInWithPopup(auth,new GoogleAuthProvider())
       : method === 'create' ? createUserWithEmailAndPassword(auth,email,password)
       : signInWithEmailAndPassword(auth,email,password));
-    if (!result.user.emailVerified) {
-      await sendEmailVerification(result.user);
-      return {message:'Verify your Firebase email using the link in your inbox, then sign in again.'};
-    }
     return {idToken:await result.user.getIdToken()};
   } finally { await signOut(auth); }
 }
@@ -40,10 +36,6 @@ export async function register(email, password) {
     } catch (error) {
       if (error.code !== 'auth/email-already-in-use') throw error;
       result = await signInWithEmailAndPassword(auth,email,password);
-    }
-    if (!result.user.emailVerified) {
-      await sendEmailVerification(result.user);
-      return {message:'Open the verification link from Firebase, then submit this form again to finish creating your portal account.'};
     }
     return {idToken:await result.user.getIdToken(true)};
   } finally {
