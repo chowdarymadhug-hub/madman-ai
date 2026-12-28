@@ -197,7 +197,7 @@ class FirebaseLogin {
                 if (existing != null && "student".equals(existing.get("role")) &&
                         database.queryForObject("SELECT count(*) FROM users WHERE id=? AND firebase_uid=?", Integer.class,
                                 existing.get("id"), identity.uid()) == 1)
-                    return completeLogin(sessionId, existing, "firebase");
+                    return registrationComplete(200, identity.email());
                 return error(409, "EMAIL_EXISTS", "An account already uses this email. Sign in instead.");
             }
             if (database.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code='student'", id) != 1)
@@ -207,13 +207,13 @@ class FirebaseLogin {
             database.update("INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata_json) VALUES(?,'register','user',?,'{}')", id, id);
             var user = portalUser(id, false);
             if (user == null) throw new IllegalStateException("Student account could not be loaded.");
-            var signedIn = completeLogin(sessionId, user, "firebase");
-            if (!signedIn.getStatusCode().is2xxSuccessful()) {
-                status.setRollbackOnly();
-                return signedIn;
-            }
-            return ResponseEntity.status(201).headers(signedIn.getHeaders()).body(signedIn.getBody());
+            return registrationComplete(201, identity.email());
         });
+    }
+
+    private static ResponseEntity<?> registrationComplete(int status, String email) {
+        return ResponseEntity.status(status).header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(Map.of("intent", "registered", "email", email));
     }
 
     private static String field(JsonNode input, String name) {

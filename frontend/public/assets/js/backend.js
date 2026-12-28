@@ -174,7 +174,11 @@
         const sdk=await firebaseSdk();
         const idToken=method==='google'?await sdk.signInGoogle():await sdk.signUp(form.elements.email.value.trim(),form.elements.password.value);
         await ensureAuthSession();
-        finishAuth(await post('/auth/register',{idToken,role:'student',fullName,phone,consent:form.elements.consent.checked}));
+        const registered=await post('/auth/register',{idToken,role:'student',fullName,phone,consent:form.elements.consent.checked});
+        history.replaceState(null,'','/student-access');
+        openAuth();
+        $('#authEmail').value=registered.email;
+        showAuthMessage('Account created successfully. Sign in with your credentials.');
       }catch(error){showAuthMessage(authError(error),true)}
       finally{setAuthBusy(form,false)}
     }

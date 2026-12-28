@@ -105,9 +105,10 @@ class FirebaseLoginTest {
                 new FirebaseTokens.Identity("new-uid", "new-student@example.com", false)));
         mvc.perform(registration("admin")).andExpect(status().isBadRequest());
         var signup = mvc.perform(registration("student")).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.user.email").value("new-student@example.com")).andReturn();
-        assertThat(signup.getResponse().getHeader("Set-Cookie")).contains("HttpOnly");
-        db.update("INSERT INTO sessions VALUES('original','{\"csrfToken\":\"test-csrf\"}',?)", System.currentTimeMillis()+60000);
+                .andExpect(jsonPath("$.email").value("new-student@example.com")).andReturn();
+        assertThat(signup.getResponse().getHeader("Set-Cookie")).isNull();
+        mvc.perform(registration("student")).andExpect(status().isOk());
+        assertThat(db.queryForObject("SELECT json_extract(sess,'$.userId') FROM sessions WHERE sid='original'", String.class)).isNull();
         assertThat(db.queryForObject("""
                 SELECT count(*) FROM students s JOIN users u ON s.user_id=u.id
                 WHERE u.email='new-student@example.com' AND s.branch_id IS NULL AND u.firebase_uid='new-uid' AND u.email_verified_at IS NULL
@@ -144,7 +145,6 @@ class FirebaseLoginTest {
         when(tokens.verify("owner-token")).thenReturn(Optional.of(
                 new FirebaseTokens.Identity("EWpojs0jvle4mc4r2OOpqvQCeoP2", FirebaseLogin.TRAINER_EMAIL, true)));
         mvc.perform(registration("student","demo-student-token","")).andExpect(status().isCreated());
-        db.update("INSERT INTO sessions VALUES('original','{\"csrfToken\":\"test-csrf\"}',?)", System.currentTimeMillis()+60000);
         mvc.perform(registration("trainer","other-trainer-token","demo-branch")).andExpect(status().isBadRequest());
         mvc.perform(request("trainer","wrong-owner-token")).andExpect(status().isForbidden());
         db.update("INSERT INTO users VALUES('owner',?,'Owner',NULL,NULL,1,'Active','verified',NULL,NULL)",FirebaseLogin.TRAINER_EMAIL);
