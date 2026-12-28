@@ -18,11 +18,13 @@ class TrainingWorkspace {
     private final FirebaseLogin session;
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    private final StudentRegistrationStore registrations;
 
-    TrainingWorkspace(FirebaseLogin session,JdbcTemplate db,ObjectMapper json){
+    TrainingWorkspace(FirebaseLogin session,JdbcTemplate db,ObjectMapper json,StudentRegistrationStore registrations){
         this.session=session;
         this.db=db;
         this.json=json;
+        this.registrations=registrations;
     }
 
     @PutMapping("/profile")
@@ -52,7 +54,7 @@ class TrainingWorkspace {
         var user = user(request);
         if (!Boolean.TRUE.equals(user.get("isLeadTrainer")))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Designated Trainer access required.");
-        return Map.of("items", db.queryForList("""
+        var local = db.queryForList("""
                 SELECT s.id,u.full_name AS name,u.email,u.phone,u.status,u.email_verified_at AS verifiedAt,
                        u.created_at AS registeredAt,s.qualification,s.passout_year AS passoutYear,s.city,
                        br.name AS branch,
@@ -62,7 +64,16 @@ class TrainingWorkspace {
                 LEFT JOIN branches br ON br.id=s.branch_id
                 WHERE lower(u.email) NOT LIKE '%@demo.test'
                 ORDER BY u.created_at DESC,u.full_name,s.id
-                """));
+                """);
+        var byEmail = new LinkedHashMap<String, Map<String,Object>>();
+        for (var saved : registrations.list()) {
+            var item = registrationView(saved);
+            byEmail.put(String.valueOf(item.get("email")).toLowerCase(Locale.ROOT), item);
+        }
+        for (var item : local) byEmail.put(String.valueOf(item.get("email")).toLowerCase(Locale.ROOT), item);
+        var result = new ArrayList<>(byEmail.values());
+        result.sort(Comparator.comparing((Map<String,Object> item) -> String.valueOf(item.get("registeredAt"))).reversed());
+        return Map.of("items", result);
     }
 
     @GetMapping("/registered-students/{id}")
@@ -77,7 +88,11 @@ class TrainingWorkspace {
                 JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id AND r.code='student'
                 WHERE s.id=? AND lower(u.email) NOT LIKE '%@demo.test'
                 """, id);
-        if (rows.isEmpty()) throw missing("Registered student not found.");
+        if (rows.isEmpty()) {
+            var saved = registrations.list().stream().filter(item -> id.equals(item.get("id"))).findFirst()
+                    .orElseThrow(() -> missing("Registered student not found."));
+            return Map.of("student", registrationView(saved), "items", List.of(), "enrollments", List.of());
+        }
         decode(rows, "profile", "profile");
         var items = db.queryForList(PROFILE_ITEMS,id);
         decode(items,"data_json","data");
@@ -86,6 +101,14 @@ class TrainingWorkspace {
                     SELECT c.name AS course,e.status,e.progress_percent AS progressPercent
                     FROM authorized_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=?
                     """,id));
+    }
+
+    private Map<String,Object> registrationView(Map<String,Object> saved) {
+        var view = new LinkedHashMap<String,Object>();
+        for (var field : List.of("id", "name", "email", "phone", "status", "registeredAt", "verifiedAt"))
+            view.put(field, saved.get(field));
+        view.put("enrollments", 0);
+        return view;
     }
 
     @GetMapping("/courses")

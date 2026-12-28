@@ -9,7 +9,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
 ENV HOST=0.0.0.0 \
     DATABASE_PATH=/data/madman.sqlite \
-    BACKUP_DIR=/data/backups
+    BACKUP_DIR=/data/backups \
+    GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/firebase-service-account.json
 COPY --from=build /build/target/madman-backend-1.0.0-SNAPSHOT.jar /app/app.jar
 COPY frontend/public/ /app/frontend/public/
 COPY database/migrations/ /app/database/migrations/

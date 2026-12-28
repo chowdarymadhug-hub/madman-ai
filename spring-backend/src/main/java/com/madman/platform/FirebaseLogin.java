@@ -41,18 +41,20 @@ class FirebaseLogin {
     private final TransactionTemplate transaction;
     private final ObjectMapper json;
     private final FirebaseTokens tokens;
+    private final StudentRegistrationStore registrations;
     private final SecureRandom random = new SecureRandom();
     private final String sessionSecret;
     private final String publicOrigin;
     private final Duration sessionTtl;
     FirebaseLogin(JdbcTemplate database, TransactionTemplate transaction, ObjectMapper json,
-                  FirebaseTokens tokens, @Value("${SESSION_SECRET}") String sessionSecret,
+                  FirebaseTokens tokens, StudentRegistrationStore registrations, @Value("${SESSION_SECRET}") String sessionSecret,
                   @Value("${madman.public-origin}") URI origin,
                   @Value("${SESSION_TTL_HOURS:12}") int ttlHours) {
         this.database = database;
         this.transaction = transaction;
         this.json = json;
         this.tokens = tokens;
+        this.registrations = registrations;
         this.sessionSecret = sessionSecret;
         this.publicOrigin = origin.getScheme() + "://" + origin.getAuthority();
         this.sessionTtl = Duration.ofHours(ttlHours);
@@ -95,11 +97,19 @@ class FirebaseLogin {
                 provisionTrainer(identity.email(), previous);
             }
             var user = portalUser(identity.email(), true);
+            if (user == null && "student".equals(expected) && !TRAINER_EMAIL.equalsIgnoreCase(identity.email())) {
+                var saved = registrations.find(identity.uid()).orElse(null);
+                if (canRestore(identity, saved)) {
+                    restoreStudent(identity, saved);
+                    user = portalUser(identity.email(), true);
+                }
+            }
             if (user == null) return error(403, "PORTAL_REQUIRED", "Use your registered student account or the designated Trainer account.");
             if (!expected.isEmpty() && !expected.equals(user.get("role")))
                 return error(403, "PORTAL_MISMATCH", "This account does not have access to the selected portal.");
             if ("student".equals(user.get("role")) && !bindStudentIdentity(identity, user.get("id")))
                 return error(403, "PORTAL_REQUIRED", "Use the Firebase account that was used to register.");
+            if ("student".equals(user.get("role"))) archiveStudent(identity, user.get("id"));
             return completeLogin(previous,user,"firebase");
         });
     }
@@ -184,6 +194,11 @@ class FirebaseLogin {
             if ((!branch.isEmpty() || !role.equals("student")) && database.queryForObject(
                     "SELECT count(*) FROM branches WHERE id=? AND status='Active'", Integer.class, branch) != 1)
                 return error(400, "BRANCH_INVALID", "Choose an active training centre.");
+            var saved = registrations.find(identity.uid()).orElse(null);
+            if (canRestore(identity, saved)) {
+                restoreStudent(identity, saved);
+                return registrationComplete(200, identity.email());
+            }
             String id = UUID.randomUUID().toString();
             String branchId = branch.isEmpty() ? null : branch;
             int inserted = database.update("""
@@ -196,8 +211,10 @@ class FirebaseLogin {
                 var existing = portalUser(identity.email(), true);
                 if (existing != null && "student".equals(existing.get("role")) &&
                         database.queryForObject("SELECT count(*) FROM users WHERE id=? AND firebase_uid=?", Integer.class,
-                                existing.get("id"), identity.uid()) == 1)
+                                existing.get("id"), identity.uid()) == 1) {
+                    archiveStudent(identity, existing.get("id"));
                     return registrationComplete(200, identity.email());
+                }
                 return error(409, "EMAIL_EXISTS", "An account already uses this email. Sign in instead.");
             }
             if (database.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code='student'", id) != 1)
@@ -207,8 +224,40 @@ class FirebaseLogin {
             database.update("INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata_json) VALUES(?,'register','user',?,'{}')", id, id);
             var user = portalUser(id, false);
             if (user == null) throw new IllegalStateException("Student account could not be loaded.");
+            archiveStudent(identity, id);
             return registrationComplete(201, identity.email());
         });
+    }
+
+    private void archiveStudent(FirebaseTokens.Identity identity, Object userId) {
+        var record = database.queryForMap("""
+                SELECT s.id,u.id AS userId,u.full_name AS name,u.email,u.phone,u.status,
+                       u.created_at AS registeredAt,u.email_verified_at AS verifiedAt
+                FROM students s JOIN users u ON u.id=s.user_id WHERE u.id=?
+                """, userId);
+        record.put("uid", identity.uid());
+        registrations.save(identity.uid(), record);
+    }
+
+    private boolean canRestore(FirebaseTokens.Identity identity, Map<String,Object> record) {
+        return record != null && "Active".equals(record.get("status"))
+                && identity.uid().equals(record.get("uid"))
+                && identity.email().equalsIgnoreCase(String.valueOf(record.get("email")))
+                && database.queryForObject("SELECT count(*) FROM users WHERE id=? OR email=? COLLATE NOCASE OR firebase_uid=?",
+                        Integer.class, record.get("userId"), identity.email(), identity.uid()) == 0;
+    }
+
+    private void restoreStudent(FirebaseTokens.Identity identity, Map<String,Object> record) {
+        var userId = record.get("userId");
+        database.update("""
+                INSERT INTO users(id,email,full_name,phone,status,email_verified_at,firebase_uid,created_at)
+                VALUES(?,?,?,?, 'Active',CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END,?,?)
+                """, userId, identity.email(), record.get("name"), record.get("phone"),
+                identity.emailVerified(), identity.uid(), record.get("registeredAt"));
+        if (database.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code='student'",userId)!=1)
+            throw new IllegalStateException("The student role has not been initialized.");
+        database.update("INSERT INTO notification_preferences(user_id,email_enabled,whatsapp_enabled) VALUES(?,1,0)",userId);
+        database.update("INSERT INTO students(id,user_id) VALUES(?,?)",record.get("id"),userId);
     }
 
     private static ResponseEntity<?> registrationComplete(int status, String email) {

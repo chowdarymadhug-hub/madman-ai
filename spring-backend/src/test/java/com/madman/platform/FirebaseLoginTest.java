@@ -39,11 +39,14 @@ class FirebaseLoginTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
     @MockitoBean FirebaseTokens tokens;
+    @MockitoBean StudentRegistrationStore registrations;
 
     @BeforeEach
     void setup() {
         db.execute("CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT,expired INTEGER)");
-        db.execute("CREATE TABLE IF NOT EXISTS users(id TEXT,email TEXT,full_name TEXT,phone TEXT,branch_id TEXT,is_owner_admin INTEGER NOT NULL DEFAULT 0,status TEXT,email_verified_at TEXT,last_login_at TEXT,firebase_uid TEXT UNIQUE)");
+        db.execute("CREATE TABLE IF NOT EXISTS users(id TEXT,email TEXT,full_name TEXT,phone TEXT,branch_id TEXT,is_owner_admin INTEGER NOT NULL DEFAULT 0,status TEXT,email_verified_at TEXT,last_login_at TEXT,firebase_uid TEXT UNIQUE,created_at TEXT DEFAULT '2026-01-01T00:00:00Z')");
+        db.execute("CREATE TABLE IF NOT EXISTS students(id TEXT,user_id TEXT,branch_id TEXT)");
+        db.execute("CREATE TABLE IF NOT EXISTS notification_preferences(user_id TEXT,email_enabled INTEGER,whatsapp_enabled INTEGER)");
         db.execute("CREATE TABLE IF NOT EXISTS roles(id INTEGER,code TEXT,label TEXT)");
         db.execute("CREATE TABLE IF NOT EXISTS user_roles(user_id TEXT,role_id INTEGER)");
         db.execute("CREATE TABLE IF NOT EXISTS trainers(id TEXT,user_id TEXT UNIQUE,active INTEGER)");
@@ -51,12 +54,13 @@ class FirebaseLoginTest {
         db.execute("CREATE TABLE IF NOT EXISTS role_permissions(role_id INTEGER,permission_id INTEGER)");
         db.execute("CREATE TABLE IF NOT EXISTS user_permissions(user_id TEXT,permission_id INTEGER,branch_id TEXT,effect TEXT)");
         db.execute("CREATE TABLE IF NOT EXISTS audit_logs(actor_id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,metadata_json TEXT)");
-        for (String table : new String[]{"sessions", "users", "roles", "user_roles", "trainers", "audit_logs"})
+        for (String table : new String[]{"sessions", "users", "roles", "user_roles", "trainers", "audit_logs", "students", "notification_preferences"})
             db.execute("DELETE FROM " + table);
         db.update("INSERT INTO sessions VALUES('original','{\"csrfToken\":\"test-csrf\"}',?)", System.currentTimeMillis()+60000);
         db.update("INSERT INTO roles VALUES(1,'student','Student'),(2,'trainer','Trainer'),(3,'admin','Admin')");
-        db.update("INSERT INTO users VALUES('student-id','learner@example.com','Learner',NULL,NULL,0,'Active','verified',NULL,NULL)");
+        db.update("INSERT INTO users(id,email,full_name,phone,branch_id,is_owner_admin,status,email_verified_at,last_login_at,firebase_uid) VALUES('student-id','learner@example.com','Learner',NULL,NULL,0,'Active','verified',NULL,NULL)");
         db.update("INSERT INTO user_roles VALUES('student-id',1)");
+        db.update("INSERT INTO students VALUES('learner-id','student-id',NULL)");
         when(tokens.verify("test-token")).thenReturn(Optional.of(new FirebaseTokens.Identity("firebase-uid", "learner@example.com", true)));
     }
 
@@ -121,6 +125,21 @@ class FirebaseLoginTest {
     }
 
     @Test
+    void restoresRegisteredStudentAfterLocalDatabaseLoss() throws Exception {
+        var saved = java.util.Map.<String,Object>of(
+                "uid", "persistent-uid", "id", "persistent-student", "userId", "persistent-user",
+                "email", "persistent@example.com", "name", "Persistent Learner", "phone", "9876543210",
+                "status", "Active", "registeredAt", "2026-01-01T00:00:00Z");
+        when(tokens.verify("persistent-token")).thenReturn(Optional.of(
+                new FirebaseTokens.Identity("persistent-uid", "persistent@example.com", false)));
+        when(registrations.find("persistent-uid")).thenReturn(Optional.of(saved));
+        mvc.perform(request("student", "persistent-token")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.fullName").value("Persistent Learner"));
+        assertThat(db.queryForObject("SELECT user_id FROM students WHERE id='persistent-student'", String.class))
+                .isEqualTo("persistent-user");
+    }
+
+    @Test
     void unverifiedIdentityCannotCaptureAnExistingStudentAccount() throws Exception {
         when(tokens.verify("unverified-token")).thenReturn(Optional.of(
                 new FirebaseTokens.Identity("different-uid", "learner@example.com", false)));
@@ -147,7 +166,7 @@ class FirebaseLoginTest {
         mvc.perform(registration("student","demo-student-token","")).andExpect(status().isCreated());
         mvc.perform(registration("trainer","other-trainer-token","demo-branch")).andExpect(status().isBadRequest());
         mvc.perform(request("trainer","wrong-owner-token")).andExpect(status().isForbidden());
-        db.update("INSERT INTO users VALUES('owner',?,'Owner',NULL,NULL,1,'Active','verified',NULL,NULL)",FirebaseLogin.TRAINER_EMAIL);
+        db.update("INSERT INTO users(id,email,full_name,phone,branch_id,is_owner_admin,status,email_verified_at,last_login_at,firebase_uid) VALUES('owner',?,'Owner',NULL,NULL,1,'Active','verified',NULL,NULL)",FirebaseLogin.TRAINER_EMAIL);
         db.update("INSERT INTO user_roles VALUES('owner',3)");
         mvc.perform(request("admin","owner-token")).andExpect(status().isForbidden());
         mvc.perform(request("trainer","owner-token")).andExpect(status().isOk())
