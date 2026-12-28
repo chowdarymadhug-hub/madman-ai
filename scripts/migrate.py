@@ -10,6 +10,10 @@ parser.add_argument("--database", default=os.getenv("DATABASE_PATH") or str(root
 args = parser.parse_args()
 database = Path(args.database).expanduser().resolve()
 database.parent.mkdir(parents=True, exist_ok=True)
+if not database.exists():
+    print(f"Initializing a new database at {database}. Restore a backup if previous records are expected.", flush=True)
+else:
+    print(f"Opening existing database at {database}", flush=True)
 with sqlite3.connect(database, timeout=30) as connection:
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))")
@@ -35,3 +39,4 @@ with sqlite3.connect(database, timeout=30) as connection:
             connection.rollback()
             raise
     connection.executemany("INSERT OR IGNORE INTO roles(code,label) VALUES(?,?)", [("student", "Student"), ("trainer", "Trainer")])
+print("Database schema is ready.", flush=True)

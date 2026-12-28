@@ -3,7 +3,7 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const accessEnabled=user.role==='admin'&&(user.isOwnerAdmin||['students.read','billing.read'].every(p=>user.permissions.includes(p)));
   const adminInbox=user.isLeadTrainer===true;
-  const nav=['Overview',...(accessEnabled?['Learner access']:[]),...(adminInbox?['Learner inbox']:[]),'Batches',...(user.isLeadTrainer?['Courses']:[]),...(user.isLeadTrainer?['Registered students']:[]),'Students','Schedule','Assignments','Attendance','Materials','Assessments','Discussions','Profile'];
+  const nav=user.role==='trainer'?['Registered students']:['Overview',...(accessEnabled?['Learner access']:[]),...(adminInbox?['Learner inbox']:[]),'Batches',...(user.isLeadTrainer?['Courses']:[]),...(user.isLeadTrainer?['Registered students']:[]),'Students','Schedule','Assignments','Attendance','Materials','Assessments','Discussions','Profile'];
   const workspaceGroups=[
     ['Workspace',['Overview','Courses','Batches','Schedule']],
     ['Learners',['Registered students','Students','Learner access','Learner inbox','Attendance']],
@@ -28,7 +28,7 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
     Administration:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/>'
   };
   const icon=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[n]||''}</svg>`;
-  let section='Overview',batchId='',theme='Dark',profile=null,generation=0,batches=[],accessWorkspace=null;
+  let section=nav[0],batchId='',theme='Dark',profile=null,generation=0,batches=[],accessWorkspace=null;
   const listeners=new AbortController();
   const side=document.querySelector('#dashSide'),content=document.querySelector('#dashContent');
   const base='/training';
@@ -57,7 +57,7 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
     document.body.classList.add('student-app','training-app');
     document.querySelector('#page-dashboard').dataset.portalTheme=theme.toLowerCase();
     document.querySelector('#dashTitle').textContent=section==='Overview'?'Training overview':section;
-    document.querySelector('#dashSubtitle').textContent='Training workspace';
+    document.querySelector('#dashSubtitle').textContent=user.role==='trainer'?'Student directory':'Training workspace';
     document.querySelector('#page-dashboard').classList.add('has-slide-menu');
     if(!sidebarMounted){
       side.innerHTML=`<div class="student-sidebar-brand"><span class="student-brand-mark">M</span><span>MADMAN AI<small>TRAINING SPACE</small></span></div>
@@ -70,7 +70,6 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
           ${available.map(name=>`<button type="button" class="student-nav-btn" data-training-nav="${esc(name)}"><span class="student-nav-icon">${icon(name)}</span><span>${esc(name)}</span></button>`).join('')}
         </div>`;
       }).join('')}
-      ${user.role==='trainer'?'<a class="student-nav-btn" href="/assets/course-video.html#trainer"><span class="student-nav-icon" aria-hidden="true">&#9654;</span><span>Course videos preview</span></a>':''}
       <div class="student-sidebar-bottom"><button class="student-theme-switch" data-training-theme aria-label="Toggle light or dark theme" title="Toggle theme"></button>
       <div class="student-user-chip"><span>${esc((user.fullName||'T')[0].toUpperCase())}</span><button class="student-signout" data-training-logout aria-label="Sign out" title="Sign out">↪</button></div></div>`;
       sidebarMounted=true;
@@ -218,7 +217,7 @@ window.MadmanTrainingWorkspace = ({user,get,post,put,request,openAdmin}) => {
   }
   async function render(next='Overview'){
     accessWorkspace?.clear();accessWorkspace=null;
-    section=nav.includes(next)?next:'Overview';
+    section=nav.includes(next)?next:nav[0];
     const current=++generation;
     document.body.classList.add('student-app','training-app');
     if(!profile){

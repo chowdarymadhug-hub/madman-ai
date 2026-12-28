@@ -23,7 +23,7 @@ class Website {
             script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://www.google.com https://unpkg.com https://cdnjs.cloudflare.com https://checkout.razorpay.com;
             style-src 'self' 'unsafe-inline' https://unpkg.com;
             img-src 'self' data: blob: https://www.gstatic.com https://www.google.com https://*.tile.openstreetmap.org https://server.arcgisonline.com https://unpkg.com;
-            connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://www.google.com https://madman-ai-technologies.firebaseapp.com https://nominatim.openstreetmap.org https://*.tile.openstreetmap.org;
+            connect-src 'self' https://unpkg.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://www.google.com https://madman-ai-technologies.firebaseapp.com https://nominatim.openstreetmap.org https://*.tile.openstreetmap.org;
             font-src 'self' data: https://unpkg.com;
             frame-src 'self' https://madman-ai-technologies.firebaseapp.com https://www.google.com https://www.youtube-nocookie.com https://player.vimeo.com;
             media-src 'self' blob: https:

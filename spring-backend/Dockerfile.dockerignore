@@ -6,3 +6,9 @@
 !spring-backend/pom.xml
 !spring-backend/src/
 !spring-backend/src/**
+
+!database/
+!database/migrations/
+!database/migrations/**
+!scripts/
+!scripts/migrate.py
