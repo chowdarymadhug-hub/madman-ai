@@ -30,7 +30,7 @@ class Website {
             """.replace("\n", " ").trim();
     private final Resource index;
 
-    Website(@Value("${madman.site-root:.}") String siteRoot) {
+    Website(@Value("${madman.site-root:frontend/public}") String siteRoot) {
         this.index = new FileSystemResource(Path.of(siteRoot).resolve("index.html"));
     }
 
@@ -62,7 +62,7 @@ class Website {
 class WebsiteAssets implements WebMvcConfigurer {
     private final Path assets;
 
-    WebsiteAssets(@Value("${madman.site-root:.}") String siteRoot) {
+    WebsiteAssets(@Value("${madman.site-root:frontend/public}") String siteRoot) {
         assets = Path.of(siteRoot).toAbsolutePath().resolve("assets").normalize();
     }
 

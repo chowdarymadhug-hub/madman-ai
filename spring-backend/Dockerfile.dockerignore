@@ -1,7 +1,7 @@
 **
-!index.html
-!assets/
-!assets/**
+!frontend/
+!frontend/public/
+!frontend/public/**
 !spring-backend/
 !spring-backend/pom.xml
 !spring-backend/src/

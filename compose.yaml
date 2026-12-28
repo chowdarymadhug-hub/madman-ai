@@ -1,14 +1,14 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: spring-backend/Dockerfile
     restart: unless-stopped
     env_file: .env.production
     environment:
-      NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3100
       DATABASE_PATH: /data/database/madman.sqlite
-      UPLOAD_DIR: /data/private/uploads
       BACKUP_DIR: /data/backups
     volumes:
       - app_data:/data
@@ -29,8 +29,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      app:
-        condition: service_healthy
+      - app
 volumes:
   app_data:
   caddy_data:

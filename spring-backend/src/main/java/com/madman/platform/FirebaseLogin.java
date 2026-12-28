@@ -59,7 +59,7 @@ class FirebaseLogin {
         this.sessionTtl = Duration.ofHours(ttlHours);
         this.localTrainerDemo = false;
         if (sessionSecret.length() < 32 || ttlHours < 1 || ttlHours > 168) {
-            throw new IllegalArgumentException("Configure the shared Express session secret and expiry");
+            throw new IllegalArgumentException("Configure the session secret and expiry");
         }
     }
 

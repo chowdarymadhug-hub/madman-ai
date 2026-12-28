@@ -1,6 +1,6 @@
-# Spring Boot preview on Render
+# Spring Boot on Render
 
-Create a **new Web Service** for this preview. The standalone Spring Boot app serves the site, public catalogue, and Firebase sign-in. Registration, payments, and most portal APIs still return HTTP 501.
+The Spring Boot service serves the website and portal APIs.
 
 ## Create the service
 
@@ -19,7 +19,7 @@ Set the first deploy's **Health Check Path** to `/` so that the service can star
 
 ## Install the database
 
-Use an initialized, deployment-specific SQLite backup that already contains the verified portal accounts and their roles. Spring Boot can read an existing schema and does not initialize an empty database. Keep the backup and local development database out of Git and the Docker image.
+Use an initialized, deployment-specific SQLite backup that already contains the verified portal accounts and their roles. Prepare a new SQLite database locally with python scripts/migrate.py --database path/to/database.sqlite before uploading it. Keep the backup and local development database out of Git and the Docker image.
 
 For a fresh Render disk, use the service's SSH destination and send the backup over SSH. The command below is for PowerShell with Python and OpenSSH installed. Replace both placeholders before running it. It refuses to overwrite an existing database.
 
@@ -32,7 +32,7 @@ Open `/api/v1/health` on the Render service. After it reports `database: connect
 
 ## Enable Firebase sign-in
 
-In [Firebase Authentication settings](https://console.firebase.google.com/project/madman-ai-technologies/authentication/settings), add the Render hostname under **Authorized domains**. Enter the hostname without `https://` or a path. Test `/student-access`, `/trainer-access`, and `/admin-access` using existing verified accounts in the deployment database.
+In [Firebase Authentication settings](https://console.firebase.google.com/project/madman-ai-technologies/authentication/settings), add the Render hostname under **Authorized domains**. Enter the hostname without `https://` or a path. Test `/student-access` and `/trainer-access` using existing verified accounts in the deployment database.
 
 See [Render Docker deployments](https://render.com/docs/docker), [persistent disks](https://render.com/docs/disks), and [SSH access](https://render.com/docs/ssh).
 

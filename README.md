@@ -1,19 +1,26 @@
-# madman-ai
-# madman-ai
+# MADMAN AI Technologies
 
-## Standalone Spring Boot preview
+## Project structure
 
-From the repository root, use Java 21 and Maven with an existing, initialized MADMAN AI SQLite database. Spring Boot reads the site files from the repository root.
+- `frontend/` — React and Tailwind source, plus public HTML and assets.
+- `spring-backend/` — Spring Boot API, authentication, Java tests, Maven and Docker build.
+- `database/migrations/` — SQLite schema migrations.
+- `scripts/` — startup, database migration, backup and development utilities.
+- `deploy/` — deployment guides and proxy configuration.
+- `storage/` — local database, backups and runtime files.
+
+## Run locally
+
+Use Java 21+, Maven, Node.js and Python 3. Copy `.env.example` to `.env` if needed and configure a strong session secret. From the repository root:
 
 ```powershell
-$env:HOST = '127.0.0.1'
-$env:PORT = '8181'
-$env:APP_BASE_URL = 'http://localhost:8181'
-$env:SESSION_SECRET = ((Get-Content .env | Where-Object { $_ -like 'SESSION_SECRET=*' } | Select-Object -First 1) -split '=',2)[1]
-mvn.cmd -f spring-backend/pom.xml package
-java -jar spring-backend/target/madman-backend-1.0.0-SNAPSHOT.jar
+npm ci
+npm run migrate
+npm start
 ```
 
-Open [the standalone Spring Boot preview](http://localhost:8181/). It serves the website, public catalogue, Firebase token exchange, CSRF and session endpoints through Java. The Java preview never forwards requests to Express. Routes that still need migration return HTTP 501. Keep this preview on loopback until feature parity and production controls are in place. The original Express source is retained as a migration reference.
+Open http://localhost:8181/ when PORT is 8181. The launcher reads the local `.env` file and starts Spring Boot. Run `npm run build:frontend` for the frontend, `npm test` for Java tests, and `npm run check` for JavaScript syntax checks.
 
-Set `DATABASE_PATH` to the existing database's absolute path if it is outside the default location at `storage/database/madman.sqlite`.
+`npm run migrate -- --database path/to/database.sqlite` applies schema migrations to a specified SQLite file. Existing SQLite databases keep their data and migration history. The trainer can sign in with the authorized Firebase Google account and create courses and batches.
+
+See [Render deployment](deploy/SPRING-RENDER.md) and [Docker Compose](deploy/README.md).

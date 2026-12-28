@@ -9,7 +9,7 @@ target = root / "spring-backend/src/main/resources/demo.sqlite.gz"
 with tempfile.TemporaryDirectory() as directory:
     file = Path(directory) / "demo.sqlite"
     with sqlite3.connect(file) as db:
-        for migration in sorted((root / "src/database/migrations").glob("*.sql")):
+        for migration in sorted((root / "database/migrations").glob("*.sql")):
             db.executescript(migration.read_text(encoding="utf-8"))
         db.executescript("""
             INSERT INTO branches(id,code,name,address,city,state) VALUES

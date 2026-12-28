@@ -2,6 +2,8 @@
 .env.*
 !.env.example
 node_modules/
+node_modules_old/
+/madman-ai-website.zip
 storage/database/*.sqlite*
 storage/database/*.db*
 storage/backups/*
